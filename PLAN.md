@@ -1,0 +1,296 @@
+# Clipt — plan (tijdelijke naam)
+
+Status: **fase 0 (proeven) bezig** — resultaten in `spikes/SPIKES.md`. Repo: https://github.com/Tim-Bolhoeve/Clipt Opgesteld 2026-12-10, bijgewerkt 2026-12-10 (feedback ronde 1 + 2).
+Doel: lichte clip-software à la ShadowPlay / SteelSeries Moments voor Windows, voor gebruik tussen vrienden.
+Druk op een hotkey → de afgelopen *x* seconden worden een clip → bewerken in de eigen editor → exporteren als MP4 (origineel of gegarandeerd < 10 MB).
+
+## Open beslissingen
+- **Definitieve naam** — "Clipt" is tijdelijk.
+- **GitHub-repo** — bestaat nog niet. Moet er zijn vóór de eerste release aan vrienden (de update-check leest de releases). Repo (of in elk geval de releases) moet **openbaar** zijn; een privé-repo vraagt een token in de app → niet doen.
+
+## Scope versie 1
+**Niet in v1** (bewust uitgesteld, scheelt veel testen/debuggen):
+- **Apps uitsluiten van audio** (3.3) — later.
+- **Delen naar Discord via webhook** (5.4) — later. In v1 deel je via klembord (`Ctrl+V`) of het opgeslagen bestand.
+
+**Besloten:** clip-hotkey = `Alt+Z` (zie 3.4).
+**Wél in v1:** automatische update via GitHub Releases met popup (zie 10).
+
+---
+
+## 1. Taal en stack — keuze: **C# / .NET 11**
+
+**Waarom:**
+- Het RAM-gebruik op de achtergrond wordt bepaald door de **architectuur**, niet door de taal: de opnamelus draait op de GPU (capture + hardware-encoder), de buffer staat op schijf en de editor is een apart proces dat alleen draait als je hem open hebt. Dan scheelt C# t.o.v. Rust/C++ hooguit ~10–20 MB.
+- De .NET 11 SDK staat al portable op `D:\dotnet`. Rust zou rustup + MSVC Build Tools + LLVM (voor de FFmpeg-bindings) vragen: enkele GB, deels verplicht op C:.
+- Met WPF bouw je een editor (tijdlijn, crop-kader, sliders) veel sneller en netter dan met egui/ImGui.
+- Alle zware dingen zijn native: DXGI/D3D11, WASAPI, FFmpeg, NVENC. C# doet alleen de regie, zonder allocaties per frame, dus de GC speelt geen rol.
+
+**Afgevallen:** Python (te traag/zwaar voor 60 fps), Electron/Tauri (webview = 100+ MB), C++ (kan, maar meer crashrisico en trager bouwen), Rust (kan, maar zie toolchain hierboven).
+
+**Stack:**
+| Onderdeel | Keuze |
+|---|---|
+| Runtime | .NET 11, self-contained publish (vrienden hoeven niets te installeren) |
+| Graphics/capture | Vortice.Windows (D3D11, DXGI) |
+| Encode/decode/mux | FFmpeg (shared DLL's) via FFmpeg.AutoGen: h264_nvenc / h264_amf / h264_qsv / libx264 |
+| Audio | NAudio (WASAPI) + eigen interop voor *process loopback* en audiosessies |
+| Tray/hotkeys (recorder) | CsWin32 (pure Win32, géén WPF/WinForms geladen) |
+| UI (editor/instellingen) | WPF |
+
+---
+
+## 2. Architectuur: twee processen
+
+```
+Clipt.Recorder.exe   — altijd aan, ~65 MB in Taakbeheer (gemeten, vooral NVIDIA-driver/NVENC), ~0,3% CPU
+  ├─ tray-icoon + globale hotkeys (RegisterHotKey; muisknoppen via Raw Input)
+  ├─ video: DXGI Desktop Duplication → D3D11 VideoProcessor (schalen + BGRA→NV12, op GPU)
+  │         → hardware-encoder (NVENC/AMF/QSV, fallback x264)
+  ├─ audio: desktop (alles behalve Discord) + Discord + mic → elk een eigen AAC-spoor
+  ├─ ringbuffer: segmenten van ~2 s op schijf, oudste worden weggegooid
+  └─ hotkey → (evt. "seconden na" wachten) → segmenten remuxen (geen her-encode) → clip.mp4 in < 1 s
+
+Clipt.exe            — alleen actief als je hem opent; sluiten = 0 MB
+  ├─ bibliotheek (clips met thumbnails, per game)
+  ├─ editor (preview, tijdlijn, cut, crop, audiosporen met sliders)
+  ├─ export (origineel / 10 MB) → opslaan-dialoog + klembord
+  └─ instellingen
+        ↕ named pipe: "instellingen gewijzigd", "clip opgeslagen", "open clip X"
+```
+
+Voordeel: crasht de editor, dan blijft de opname gewoon doorlopen.
+
+---
+
+## 3. Opname
+
+### 3.1 Video
+- **Capture: DXGI Desktop Duplication** van het gekozen scherm (standaard: hoofdscherm).
+  - Werkt op bureaublad én in games (borderless en vrijwel alle fullscreen-games; Windows zet "exclusive fullscreen" tegenwoordig meestal om naar flip-model).
+  - **Geen injectie in games** (zoals OBS Game Capture doet) → geen risico met anti-cheat (Vanguard, EAC, BattlEye). Zelfde soort capture als Discord-screenshare.
+  - Waarom niet Windows.Graphics.Capture: op Windows 10 tekent die altijd een **gele rand** om het scherm (uitzetten kan pas vanaf Windows 11). WGC alleen als fallback op Win11.
+  - `DXGI_ERROR_ACCESS_LOST` (resolutiewissel, UAC-scherm, fullscreen-switch) netjes opvangen en duplicatie opnieuw opzetten.
+- **Constante framerate:** Desktop Duplication levert alleen frames als er iets verandert → laatste frame herhalen zodat het altijd exact 60 fps is.
+- **Schalen en verhouding** op de GPU (VideoProcessorBlt). Afwijkende schermverhouding (bv. 21:9 → 16:9): standaard zwarte balken (er valt niets weg; bijsnijden kan later in de editor), optie "bijsnijden (midden)". Nooit opschalen boven de bronresolutie.
+- **Muiscursor** zelf over het frame tekenen (Desktop Duplication levert de cursor los aan).
+- **Encoder:** automatisch NVENC → AMF → QSV → x264 (CPU). Keyframe elke 1 s, zodat clips en trims precies kunnen beginnen.
+  - NVENC altijd met `surfaces=4`, `bf=0`: standaardinstellingen verdubbelen het RAM-gebruik (fase 0).
+- **Bitrate "Auto"** (≈ 0,16 bit per pixel per frame bij H.264):
+
+| Resolutie | 30 fps | 60 fps |
+|---|---|---|
+| 720p | 5 Mbps | 9 Mbps |
+| **1080p** | 10 Mbps | **20 Mbps** (standaard) |
+| 1440p | 18 Mbps | 35 Mbps |
+| 2160p | 40 Mbps | 80 Mbps |
+
+  HEVC/AV1: ×0,7. 20 Mbps = ~150 MB per minuut, ziet er bij snelle games goed uit.
+
+### 3.2 Audio — sporen
+| Spoor | Bron | Standaard |
+|---|---|---|
+| 1. Desktop/game | Alles wat geluid maakt **behalve Discord** (process loopback, exclude-modus op de Discord-procesboom) | aan |
+| 2. Discord | Alleen de Discord-procesboom (process loopback, include-modus) | aan |
+| 3. Microfoon | Gekozen mic, standaard de Windows-standaardmic | aan |
+
+- **Discord:** Windows maakt niet per app een kanaal, maar *loopback* van het uitvoerapparaat neemt alles op wat erdoor speelt, dus ook Discord. Wij vangen Discord apart op met **process loopback** (Windows 10 2004+, Tim zit op 22H2) → eigen spoor en eigen slider.
+- Je **eigen stem** zit niet in de Discord-audio (je hoort jezelf niet), die komt van het mic-spoor.
+- **v1 houdt het simpel:** process loopback kan in exclude-modus precies **één** procesboom uitsluiten, en dat is Discord. Twee captures in totaal (desktop-zonder-Discord + Discord), geen gedoe per app.
+- Clipt's eigen meldingsgeluid: in v1 speelt dat pas ná het eindpunt van de clip (bij "seconden na" > 0 zit het er wél in → geluid dan pas afspelen na het opslaan).
+- **Later (apps uitsluiten, 3.3):** omdat exclude-modus maar één boom aankan, moet het desktop-spoor dan per app worden opgebouwd: voor elke app met een actieve audiosessie (`IAudioSessionManager2`) die níet is uitgesloten een include-capture openen en mixen; nieuwe apps oppikken via `IAudioSessionNotification`.
+- Fallback als process loopback niet werkt: één loopback-spoor van het standaard-uitvoerapparaat (Discord zit dan in de mix → melding in instellingen).
+- Alles timestampen op dezelfde klok (QPC); drift tussen apparaten wegwerken met resampling; stilte opvullen als loopback even geen data levert (anders loopt het uit sync).
+
+### 3.3 Apps uitsluiten (instelling) — ⏸ LATER, niet in v1
+- Clipt sluit **standaard niets uit**. De gebruiker zet het zelf aan per app met een **iPhone-achtig schuifje** (toggle switch).
+- **Standaardlijst** (alle schuifjes uit):
+  Spotify · Apple Music / iTunes · Google Chrome · Microsoft Edge · Firefox · Opera GX · Brave · WhatsApp · Telegram · Microsoft Teams · Steam (meldingsgeluiden)
+- Discord staat níet in deze lijst: dat heeft een eigen spoor met eigen schuifje "Discord opnemen".
+- **"+ Custom"**: venster met de apps die nu draaien/geluid maken (met icoon), of "Bladeren…" naar een `.exe`. Toegevoegde apps krijgen ook een schuifje en een verwijderknop.
+- Herkenning op exe-naam (bv. `Spotify.exe`), zodat het blijft werken na updates. De hele procesboom telt mee (browsers hebben veel subprocessen).
+
+### 3.4 Hotkeys
+- **Clip-hotkey: `Alt+Z`** (besloten). Alt-combinaties komen weinig voor in games.
+  - Let op: `Alt+Z` is ook de standaardtoets van de **NVIDIA-overlay** (NVIDIA App / GeForce Experience). Wie die aan heeft, krijgt een conflict. Bij registreren controleren; lukt het niet of is NVIDIA's overlay actief → duidelijke melding met de keuze: andere toets kiezen, of de NVIDIA-overlay-sneltoets uitzetten.
+  - Bij handmatig instellen waarschuwen voor: `Alt+F4` (sluit venster!), `Alt+Tab`, `Alt+Enter` (fullscreen), `Alt+Shift` (taal wisselen), `Alt+F1` / `Alt+F9` / `Alt+F10` (NVIDIA), `Alt+R` (AMD-overlay), `Win+Alt+…` (Xbox Game Bar).
+- **Aanpasbaar** in de instellingen: veld "klik en druk je combinatie in", ook muis-zijknoppen. Lukt registreren niet → melding "deze combinatie wordt al door een ander programma gebruikt".
+- **Seconden na de hotkey:** instelling 0–10 s, standaard 0. Na de druk loopt de opname nog zoveel seconden door voordat de clip wordt opgeslagen (je drukt vaak net te vroeg).
+
+### 3.5 Ringbuffer en clip opslaan
+- Buffer op **schijf** (standaard): segmenten van ~2 s, `seconden terug + marge` bewaard. 60 s @ 20 Mbps ≈ 150 MB schijf, bijna geen RAM. Optie "buffer in RAM" voor wie dat wil.
+- Hotkey → juiste segmenten pakken (vanaf keyframe ≤ nu − 60 s) → remuxen naar MP4 (stream copy).
+- Ruwe clip bevat: spoor 1 = **mix** (direct afspeelbaar/deelbaar overal), sporen 2–4 = losse bronnen (voor de editor).
+- **Eén hoofdmap**, instelbaar (standaard `C:\Clipt`):
+  ```
+  C:\Clipt\
+    clips\
+      VALORANT\VALORANT 2026-12-10 21-33-05.mp4   (+ .json met bewerkingen)
+      Bureaublad\Bureaublad 2026-12-10 21-40-12.mp4
+    buffer\                                        (tijdelijke segmenten)
+  ```
+- Game-herkenning via het voorgrondproces (productnaam uit de exe, anders venstertitel); geen game op de voorgrond → `Bureaublad`.
+- Feedback: kort geluidje + kleine overlay (overlay werkt boven borderless, niet boven echt exclusive fullscreen; het geluid altijd).
+
+---
+
+## 4. Editor (Clipt.exe)
+
+- **Bibliotheek:** grid met thumbnails, filter per game, favoriet (ster), zoeken, totale schijfruimte.
+- **Preview:** FFmpeg-decode (hardware) → geschaald naar venstergrootte → WPF-bitmap. Audio-preview met eigen mixer, zodat de sliders live hoorbaar zijn.
+- **Tijdlijn:**
+  - start- en eindgreep (trim), playhead, thumbnails-strip;
+  - **cut-tool:** splitsen op de playhead (`S`), stuk selecteren en weg (`Del`); meerdere cuts mogelijk;
+  - per audiospoor: golfvorm, **volume-slider 0–200 %**, mute, solo.
+- **Crop-tool:** kader over de preview, vrij of met presets 16:9 / 9:16 (TikTok/Shorts) / 1:1 / 4:3.
+- **Live 10 MB-indicator** tijdens het trimmen ("720p30 — knip 20 s weg voor 720p60").
+- **Sneltoetsen:** spatie = play/pauze, `I`/`O` = in/uit-punt, `←`/`→` = frame, `Ctrl+Z`/`Ctrl+Y`.
+- **Niet-destructief:** bewerkingen in `clip.mp4.json` naast de clip; het origineel blijft altijd intact.
+
+## 5. Export (MP4: H.264 + AAC, één gemixt audiospoor)
+
+Eén gemixt spoor omdat Discord, browsers en telefoons alleen het eerste spoor afspelen. Optie "losse sporen behouden" voor wie verder wil in DaVinci/Premiere.
+
+### 5.1 Exportflow
+1. Gebruiker kiest **Origineel** of **10 MB** en klikt Exporteren.
+2. **Elke export opent een "Opslaan als"-venster**: de gebruiker kiest map en naam. Voorstel: `<clipnaam>.mp4` / `<clipnaam> (10MB).mp4`, startmap = laatst gebruikte map (eerste keer `C:\Clipt\exports`).
+3. Bestand wordt opgeslagen op die plek **én** op het klembord gezet (als bestand), zodat je in Discord direct `Ctrl+V` doet. Klembord is een instelling (standaard aan).
+4. Afsluitend: melding "Opgeslagen + op klembord" met knop *Map openen*.
+
+### 5.2 Origineel
+Zelfde resolutie (of crop-formaat), bitrate = opnamebitrate, hardware-encoder (60 s duurt een paar seconden). Geen bewerkingen → bestand gewoon kopiëren.
+
+### 5.3 10 MB — gegarandeerd ≤ 9,95 MB
+```
+LIMIT        = 9_950_000 bytes      // 9,95 MB; ook onder 10 MiB, dus veilig voor Discord
+d            = duur na cuts (s)
+audio_kbps   = d ≤ 60 → 128 | d ≤ 180 → 96 | anders 64      (AAC stereo)
+budget_bits  = LIMIT × 8 × 0,96                              // 4% marge voor container/afwijking
+video_kbps   = budget_bits / d / 1000 − audio_kbps
+te weinig (< ~300 kbps) → weigeren: "clip te lang voor 10 MB, max ±N s"
+
+resolutie-trap (nooit boven bron/crop): 1080p60 → 720p60 → 720p30 → 540p30 → 480p30
+kies de hoogste trap met ≥ 0,04 bit per pixel per frame
+
+encode: libx264 2-pass, preset slow (beste kwaliteit per bit, grootte binnen ±2%)
+controle: bestand > LIMIT → video_kbps × (LIMIT/werkelijk) × 0,97, opnieuw (max 3×),
+          daarna een trap lager. Nooit stilletjes een te groot bestand opleveren.
+```
+Uitkomst in de praktijk: 15 s → 1080p60, 30 s → 720p60, 60 s → 720p30.
+
+### 5.4 Delen naar Discord (via webhook, niet via de bot) — ⏸ LATER, niet in v1
+- **Probleem met de bot:** die draait alleen op Tims pc. Staat die uit, dan kan niemand delen, en vrienden zouden hun bestand eerst naar Tims pc moeten sturen (poorten openzetten e.d.). Niet geschikt.
+- **Oplossing: Discord-webhook.** Een webhook is een URL die bij één kanaal hoort (Serverinstellingen → Integraties → Webhooks). Clipt uploadt de export daarmee **rechtstreeks naar Discord**, vanaf elke pc, zonder dat er een bot of server hoeft te draaien.
+  - Bericht verschijnt met de naam van de vriend (instelling "Weergavenaam"), plus optioneel tekst en de gamenaam.
+  - Uploadlimiet = die van de server (zonder boosts 10 MB) → delen gebruikt automatisch de 10 MB-export; per doel instelbaar hoger als de server geboost is. Actuele limieten checken bij het bouwen.
+  - Meerdere doelen mogelijk (instelling: naam + webhook-URL).
+- **Veiligheid:** wie de URL heeft, kan in dat kanaal posten. Dus nooit in de code of de (toekomstige) repo zetten, maar in de instellingen plakken (of als los configbestand naar vrienden sturen). Gelekt → webhook verwijderen en nieuwe maken.
+- **Rol van Tims bot (optioneel, later):** als hij aan staat kan hij er iets extra's mee doen in `#clips` (reacties, clips tellen, "clip van de week"), maar delen werkt ook zonder.
+
+---
+
+## 6. Instellingen en standaardwaarden
+
+| Instelling | Standaard | Opties |
+|---|---|---|
+| Scherm | Hoofdscherm | elk aangesloten scherm |
+| Resolutie | 1080p | 720p, 1080p, 1440p, 2160p, native |
+| Beeldverhouding | 16:9 | native, 16:9, 21:9, 4:3, 1:1, 9:16 |
+| Bij afwijkende verhouding | zwarte balken | bijsnijden (midden) |
+| Framerate | 60 | 30, 60, 120, 144 |
+| Bitrate | Auto (20 Mbps @ 1080p60) | handmatig 2–100 Mbps |
+| Codec (opname) | H.264 | HEVC, AV1 (als de GPU het kan) |
+| Encoder | Auto | NVENC, AMF, QSV, x264 |
+| Seconden terug | 60 | 10–600 |
+| Seconden na hotkey | 0 | 0–10 |
+| Hotkey clip | `Alt+Z` | vrij instelbaar, ook muisknoppen; conflict-melding (o.a. NVIDIA-overlay) |
+| Muiscursor opnemen | aan | |
+| Desktop-audio | standaard-uitvoerapparaat (volgt Windows) | elk apparaat |
+| Discord opnemen (apart spoor) | aan | uit |
+| Microfoon | standaard-mic (volgt Windows) | elke mic, of uit |
+| Mic-volume | 100 % | 0–200 % |
+| Hoofdmap | `C:\Clipt` (clips + buffer) | elke map |
+| Buffer | schijf (in hoofdmap) | RAM |
+| Export: na opslaan naar klembord | aan | uit |
+| Standaard-export | Origineel | 10 MB |
+| Groottelimiet | 10 MB (9,95) | 25 / 50 / eigen waarde |
+| Melding bij clip | geluid + overlay | alleen geluid, niets |
+| Opstarten met Windows | aan (in tray) | uit |
+| Pauzeren bij vergrendeld scherm | aan | uit |
+| Max. opslag clips | 50 GB (waarschuwing) | auto-opruimen oudste niet-favorieten |
+
+Instellingen in `%APPDATA%\Clipt\settings.json`.
+
+Later toe te voegen (niet in v1): *Apps uitsluiten* (schuifjes per app + "Custom", standaard niets uit), *Discord-delen* (naam + webhook-URL, meerdere), *Weergavenaam bij delen* (standaard Windows-gebruikersnaam).
+
+---
+
+## 7. Extra ideeën — status
+
+**In v1:**
+1. Klembord na export — plus altijd opslaan via "Opslaan als" (zie 5.1).
+2. Live 10 MB-kwaliteitsindicator in de editor (zie 4).
+3. Game-herkenning, alles onder één hoofdmap `C:\Clipt\clips\<Game|Bureaublad>` (zie 3.5).
+4. Seconden na de hotkey (standaard 0) + aanpasbare hotkey, standaard `Alt+Z` (zie 3.4).
+5. Auto-update via GitHub Releases met popup "Nieuwe versie beschikbaar" (zie 10).
+
+**Akkoord, maar later (na v1):**
+- Apps uitsluiten van audio (zie 3.3).
+- Delen naar Discord via webhook i.p.v. Tims bot (zie 5.4).
+
+**Nog niet besproken:**
+- Tweede hotkey "lange clip" (bv. laatste 5 min) en een marker-hotkey.
+- Volg actieve game: automatisch het scherm opnemen waar de fullscreen-game op draait.
+- Mic-ruisonderdrukking (RNNoise) en mic-mute-hotkey.
+- Slow-motion-stuk, tekst/caption-overlay, HDR → SDR tonemapping.
+
+---
+
+## 8. Fasering
+
+| Fase | Inhoud | Klaar als |
+|---|---|---|
+| 0. Spikes | Desktop Duplication → NVENC → segmentbestanden; process loopback: Discord apart (include) + desktop zonder Discord (exclude); testen in 2–3 games (borderless, fullscreen, met anti-cheat); RAM/CPU meten | grootste risico's bewezen of afgeschoten |
+| 1. Recorder-MVP | tray, hotkey, ringbuffer, clip opslaan in hoofdmap met alle sporen + mix; instellingen via json | hotkey levert een goede clip in < 1 s |
+| 2. UI basis | instellingenscherm (incl. hotkey-veld met conflict-check), bibliotheek, editor met preview + trim + audio-sliders, export origineel + 10 MB met opslaan-dialoog + klembord | complete flow werkt |
+| 3. Editor compleet | cut, crop + presets, undo/redo, sneltoetsen, live 10 MB-indicator | |
+| 4. Extra's | game-herkenning, seconden na, opruimen | |
+| 5. Distributie v1 | GitHub-repo (openbaar), Velopack-installer + auto-update met popup, release-script, testen bij vrienden op AMD/Intel | vriend installeert zonder hulp én krijgt een testupdate binnen → **v1 klaar** |
+| Na v1 | apps uitsluiten, Discord-webhook-delen | |
+
+## 9. Risico's / te verifiëren in fase 0
+- Process loopback op Win10 22H2: werkt het, en vangt het Discord ongeacht het uitvoerapparaat?
+- `Alt+Z` vs. NVIDIA-overlay: wie wint als beide actief zijn, en is het conflict betrouwbaar te detecteren?
+- Echt exclusive-fullscreen games: blijft Desktop Duplication werken bij alt-tab/resolutiewissel?
+- Laptops met twee GPU's (vrienden): capture-GPU ≠ encode-GPU → kopie tussen adapters.
+- HDR-schermen: Desktop Duplication levert FP16 → tonemapping nodig (anders flets beeld).
+- Vrienden zonder hardware-encoder → x264 kost FPS; dan lagere standaardwaarden.
+- Niet-ondertekende exe → SmartScreen-waarschuwing ("Toch uitvoeren"); RegisterHotKey/Raw Input i.p.v. keyboard-hook om virusscanners niet te triggeren.
+- Beschermde content (Netflix e.d.) wordt zwart: verwacht gedrag.
+- FFmpeg + x264 = GPL; geen probleem voor gebruik tussen vrienden, wel bij een openbare release.
+- Updates: virusscanner die het nieuwe bestand even vasthoudt tijdens vervangen → Velopack wacht/probeert opnieuw; testen met Windows Defender aan.
+
+---
+
+## 10. Auto-update (in v1)
+
+**Doel:** Tim zet een nieuwe release op GitHub → bij de volgende start krijgen vrienden een popup → één klik en Clipt werkt zichzelf bij en start opnieuw. Nooit meer handmatig downloaden.
+
+**Techniek: [Velopack](https://velopack.io)** (open-source .NET-bibliotheek, gemaakt voor precies dit):
+- maakt ook de installer (`Clipt-Setup.exe`) → vervangt Inno Setup;
+- installeert **per gebruiker** in `%LOCALAPPDATA%\Clipt` → updaten kan zonder admin/UAC-venster;
+- leest GitHub Releases direct uit, downloadt alleen het verschil (delta-updates, kleiner);
+- vervangt de bestanden terwijl Clipt dicht is en start daarna zelf opnieuw; mislukt het, dan blijft de oude versie staan.
+- Eigen updater bouwen kan ook, maar dat is precies het foutgevoelige stuk (bestanden in gebruik, half-geüpdatete installaties) dat Velopack al oplost.
+
+**Flow:**
+1. Bij het starten van `Clipt.Recorder.exe` (dus ook bij opstarten met Windows): check op GitHub of er een nieuwere release is (versie in de tag, bv. `v1.2.0`). Draait de pc dagen door, dan ook 1× per 24 uur.
+2. Geen internet / GitHub onbereikbaar → stil overslaan, nooit een foutmelding.
+3. Nieuwe versie → **popup**: "Nieuwe versie beschikbaar — Clipt 1.2.0 (je hebt 1.1.0)" met korte release-notes en de knoppen **Update** / **Later** en het **kruisje**.
+   - **Niet tijdens een fullscreen game**: dan wacht de popup tot de game afgesloten/geminimaliseerd is (`SHQueryUserNotificationState`), zodat hij nooit je game onderbreekt.
+   - Niet tijdens een lopende export of het opslaan van een clip.
+4. **Later** of **kruisje** → niets doen; bij de volgende start komt de popup terug.
+5. **Update** → recorder en editor sluiten → nieuwe versie wordt op de achtergrond gedownload en geïnstalleerd (klein voortgangsvenster) → Clipt start opnieuw en meldt "Bijgewerkt naar 1.2.0".
+6. Instellingen (`%APPDATA%\Clipt`) en clips (`C:\Clipt`) worden nooit aangeraakt door een update.
+
+**Release maken (Tim):** één script (`release.ps1 1.2.0`) dat bouwt, met Velopack verpakt en de release met release-notes op GitHub zet (via `gh`). Daarna is het klaar; vrienden krijgen de popup bij hun volgende start.

@@ -43,8 +43,14 @@ public sealed class Timeline : FrameworkElement
     readonly List<BitmapSource> _tiles = new();
     public IReadOnlyList<DecodedTrack> Tracks { get => _tracks; set { _tracks = value; _waveCache.Clear(); } }
     IReadOnlyList<DecodedTrack> _tracks = Array.Empty<DecodedTrack>();
-    public float[] Volumes { get; set; } = Array.Empty<float>();
-    public bool[] Muted { get; set; } = Array.Empty<bool>();
+    /// <summary>Per lane: volume and whether it is heard (mute/solo), for drawing the waveform.</summary>
+    public Func<int, (float Volume, bool Audible)> LaneState { get; set; } = _ => (1f, true);
+    public IReadOnlyList<double> Splits { get; set; } = Array.Empty<double>();
+    public IReadOnlyList<(double Start, double End)> Removed { get; set; } = Array.Empty<(double, double)>();
+    /// <summary>The piece selected for the cut tool, if any.</summary>
+    public (double Start, double End)? Selected { get; set; }
+    /// <summary>User clicked at a time (used to select a piece).</summary>
+    public event Action<double>? Clicked;
 
     /// <summary>User scrubbed to a time.</summary>
     public event Action<double>? SeekRequested;
@@ -53,12 +59,27 @@ public sealed class Timeline : FrameworkElement
 
     enum Drag { None, In, Out, Scrub }
     Drag _drag;
+    bool _clickSent;
 
     static readonly Brush BgBrush = Frozen(Color.FromRgb(0x1F, 0x20, 0x26));
     static readonly Brush LaneBrush = Frozen(Color.FromRgb(0x26, 0x28, 0x2F));
     static readonly Brush WaveBrush = Frozen(Color.FromRgb(0x5E, 0xB1, 0xEF));
     static readonly Brush WaveMuted = Frozen(Color.FromRgb(0x4A, 0x4C, 0x55));
     static readonly Brush DimBrush = Frozen(Color.FromArgb(160, 0, 0, 0));
+    static readonly Brush CutBrush = MakeHatch();
+    static readonly Pen SplitPen = FrozenPen(Color.FromArgb(230, 255, 255, 255), 1.5);
+    static readonly Pen SelectedPen = FrozenPen(Color.FromRgb(0xFF, 0xD3, 0x5C), 2);
+
+    static Brush MakeHatch()
+    {
+        // Dark red with diagonal stripes: "this part is cut out".
+        var g = new DrawingGroup();
+        g.Children.Add(new GeometryDrawing(Frozen(Color.FromArgb(190, 40, 8, 10)), null, new RectangleGeometry(new Rect(0, 0, 10, 10))));
+        g.Children.Add(new GeometryDrawing(null, FrozenPen(Color.FromArgb(150, 229, 72, 77), 2), new LineGeometry(new Point(0, 10), new Point(10, 0))));
+        var b = new DrawingBrush(g) { TileMode = TileMode.Tile, Viewport = new Rect(0, 0, 10, 10), ViewportUnits = BrushMappingMode.Absolute };
+        b.Freeze();
+        return b;
+    }
     static readonly Brush AccentBrush = Frozen(Color.FromRgb(0xE5, 0x48, 0x4D));
     static readonly Brush TickBrush = Frozen(Color.FromRgb(0x9A, 0x9C, 0xA6));
     static readonly Pen TickPen = FrozenPen(Color.FromRgb(0x50, 0x52, 0x5C), 1);
@@ -148,8 +169,8 @@ public sealed class Timeline : FrameworkElement
         for (int i = 0; i < Tracks.Count; i++)
         {
             dc.DrawRectangle(LaneBrush, null, new Rect(x0, y, Math.Max(1, inner), LaneH));
-            bool muted = i < Muted.Length && Muted[i];
-            float vol = i < Volumes.Length ? Volumes[i] : 1;
+            var (vol, audible) = LaneState(i);
+            bool muted = !audible;
             dc.DrawGeometry(muted || vol <= 0 ? WaveMuted : WaveBrush, null, Wave(i, x0, y, inner, vol, muted));
             var label = new FormattedText(Tracks[i].Title, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, Face, 11, TickBrush, dpi);
             dc.DrawText(label, new Point(x0 + 6, y + 2));
@@ -190,8 +211,18 @@ public sealed class Timeline : FrameworkElement
         double h = ActualHeight;
         if (ActualWidth <= 0) return;
         double x0 = X(0), x1 = X(Duration);
-        // Trimmed-off parts dimmed, selection outlined, handles.
         double xi = X(In), xo = X(Out), top = Ruler, bottom = h - 2;
+        // Cut-out pieces hatched, split points as lines, the selected piece outlined.
+        foreach (var (a, b) in Removed)
+        {
+            double ra = X(Math.Max(a, In)), rb = X(Math.Min(b, Out));
+            if (rb > ra) dc.DrawRectangle(CutBrush, null, new Rect(ra, top, rb - ra, bottom - top));
+        }
+        foreach (var sp in Splits)
+            if (sp > In && sp < Out) dc.DrawLine(SplitPen, new Point(X(sp), top), new Point(X(sp), bottom));
+        if (Selected is var (sa, sb))
+            dc.DrawRectangle(null, SelectedPen, new Rect(X(sa) + 1, top + 3, Math.Max(1, X(sb) - X(sa) - 2), bottom - top - 6));
+        // Trimmed-off parts dimmed, selection outlined, handles.
         if (xi > x0) dc.DrawRectangle(DimBrush, null, new Rect(x0, top, xi - x0, bottom - top));
         if (xo < x1) dc.DrawRectangle(DimBrush, null, new Rect(xo, top, x1 - xo, bottom - top));
         dc.DrawLine(SelPen, new Point(xi, top + 1), new Point(xo, top + 1));
@@ -231,6 +262,7 @@ public sealed class Timeline : FrameworkElement
         if (Math.Abs(x - X(In)) <= Grab) _drag = Drag.In;
         else if (Math.Abs(x - X(Out)) <= Grab) _drag = Drag.Out;
         else _drag = Drag.Scrub;
+        _clickSent = false;
         CaptureMouse();
         Apply(x);
         e.Handled = true;
@@ -265,6 +297,7 @@ public sealed class Timeline : FrameworkElement
                 SeekRequested?.Invoke(Out);
                 break;
             case Drag.Scrub:
+                if (!_clickSent) { _clickSent = true; Clicked?.Invoke(t); }
                 SeekRequested?.Invoke(t);
                 break;
         }

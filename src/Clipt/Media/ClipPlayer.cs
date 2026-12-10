@@ -240,6 +240,10 @@ public sealed class ClipPlayer : IDisposable
     public IReadOnlyList<DecodedTrack> Tracks { get; }
     public float[] Volumes { get; }
     public bool[] Muted { get; }
+    public bool[] Solo { get; }
+    /// <summary>Cut-out ranges (start, end), sorted; skipped while playing. Replace the whole array to change it.</summary>
+    public (double Start, double End)[] Removed { get => _removed; set => _removed = value; }
+    volatile (double Start, double End)[] _removed = Array.Empty<(double, double)>();
     public WriteableBitmap Bitmap { get; }
     public double Duration => _info.Duration;
     public double In { get; set; }
@@ -255,6 +259,7 @@ public sealed class ClipPlayer : IDisposable
         Tracks = tracks;
         Volumes = Enumerable.Repeat(1f, tracks.Count).ToArray();
         Muted = new bool[tracks.Count];
+        Solo = new bool[tracks.Count];
         In = 0; Out = info.Duration;
         _frameDur = 1.0 / (info.Fps > 0 ? info.Fps : 60);
         _video = new VideoDecoder(info.Path, 1280, 720);
@@ -272,9 +277,10 @@ public sealed class ClipPlayer : IDisposable
         dst.Clear();
         int n = dst.Length / 2;
         long outFrame = (long)(Out * DecodedTrack.Rate);
+        bool anySolo = Solo.Any(x => x);
         for (int t = 0; t < Tracks.Count; t++)
         {
-            if (Muted[t] || Volumes[t] <= 0) continue;
+            if (Muted[t] || Volumes[t] <= 0 || (anySolo && !Solo[t])) continue;
             float g = Volumes[t] / 32768f;
             var s = Tracks[t].Samples;
             for (int i = 0; i < n; i++)
@@ -286,12 +292,21 @@ public sealed class ClipPlayer : IDisposable
             }
         }
         for (int i = 0; i < dst.Length; i++) dst[i] = Math.Clamp(dst[i], -1f, 1f);
+        // Silence cut-out parts (the video thread jumps over them; this keeps the buffered audio clean).
+        foreach (var (a, b) in _removed)
+        {
+            long fa = (long)(a * DecodedTrack.Rate) - frame, fb = (long)(b * DecodedTrack.Rate) - frame;
+            if (fb <= 0 || fa >= n) continue;
+            dst.Slice((int)Math.Max(0, fa) * 2, (int)(Math.Min(n, fb) - Math.Max(0, fa)) * 2).Clear();
+        }
         return n;
     }
 
     public void Play()
     {
         double from = _stillPos >= Out - 0.05 || _stillPos < In ? In : _stillPos;
+        from = SkipRemoved(from);
+        if (from >= Out - 0.02) from = SkipRemoved(In);
         lock (_seekLock) { _seekTarget = from; }
         _playing = true;
         _wake.Set();
@@ -342,6 +357,13 @@ public sealed class ClipPlayer : IDisposable
                 }
                 double now = _audio.Position;
                 if (now >= Out) { EndReached(); continue; }
+                double skip = SkipRemoved(now);
+                if (skip > now + 0.001)
+                {
+                    if (skip >= Out - 0.02) { EndReached(); continue; }
+                    lock (_seekLock) _seekTarget = skip;
+                    continue;
+                }
                 double wait = _pendingT - now;
                 if (wait > 0.002) { _wake.WaitOne(TimeSpan.FromSeconds(Math.Min(wait, 0.05))); continue; }
                 if (wait > -_frameDur * 2) Present(); // drop frames that are already too late
@@ -353,6 +375,14 @@ public sealed class ClipPlayer : IDisposable
                 Thread.Sleep(200);
             }
         }
+    }
+
+    /// <summary>t, or the end of the cut-out range it falls in.</summary>
+    double SkipRemoved(double t)
+    {
+        foreach (var (a, b) in _removed)
+            if (t >= a - 0.001 && t < b) t = b;
+        return t;
     }
 
     void EndReached()

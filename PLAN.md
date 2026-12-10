@@ -1,6 +1,6 @@
 # Clipt — plan (tijdelijke naam)
 
-Status: **fase 2 (venster: bibliotheek, editor, export, instellingen) gebouwd, wacht op test door Tim** — fase 1 (recorder-MVP) getest (game + eigen stem ok) — fase 0 afgerond — resultaten in `spikes/SPIKES.md`. Repo: https://github.com/Tim-Bolhoeve/Clipt Opgesteld 2026-12-10, bijgewerkt 2026-12-10 (feedback ronde 1 + 2).
+Status: **fase 3 (editor compleet: knippen, bijsnijden, undo) gebouwd, wacht op test door Tim** — fase 2 (venster) gebouwd — fase 1 (recorder-MVP) getest (game + eigen stem ok) — fase 0 afgerond — resultaten in `spikes/SPIKES.md`. Repo: https://github.com/Tim-Bolhoeve/Clipt Opgesteld 2026-12-10, bijgewerkt 2026-12-10 (feedback ronde 1 + 2).
 Doel: lichte clip-software à la ShadowPlay / SteelSeries Moments voor Windows, voor gebruik tussen vrienden.
 Druk op een hotkey → de afgelopen *x* seconden worden een clip → bewerken in de eigen editor → exporteren als MP4 (origineel of gegarandeerd < 10 MB).
 
@@ -254,7 +254,7 @@ Later toe te voegen (niet in v1): *Apps uitsluiten* (schuifjes per app + "Custom
 | 0. Spikes | Desktop Duplication → NVENC → segmentbestanden; process loopback: Discord apart (include) + desktop zonder Discord (exclude); testen in 2–3 games (borderless, fullscreen, met anti-cheat); RAM/CPU meten | grootste risico's bewezen of afgeschoten |
 | 1. Recorder-MVP | tray, hotkey, ringbuffer, clip opslaan in hoofdmap met alle sporen + mix; instellingen via json | hotkey levert een goede clip in < 1 s |
 | 2. UI basis | instellingenscherm (incl. hotkey-veld met conflict-check), bibliotheek, editor met preview + trim + audio-sliders, export origineel + 10 MB met opslaan-dialoog + klembord | complete flow werkt |
-| 3. Editor compleet | cut, crop + presets, undo/redo, sneltoetsen, live 10 MB-indicator | |
+| 3. Editor compleet | cut, crop + presets, undo/redo, sneltoetsen, live 10 MB-indicator | gebouwd 2026-12-10 (zie 8d) |
 | 4. Extra's | game-herkenning, seconden na, opruimen | |
 | 5. Distributie v1 | GitHub-repo (openbaar), Velopack-installer + auto-update met popup, release-script, testen bij vrienden op AMD/Intel | vriend installeert zonder hulp én krijgt een testupdate binnen → **v1 klaar** |
 | Na v1 | apps uitsluiten, Discord-webhook-delen | |
@@ -301,6 +301,18 @@ Feedback Tim ronde 1 (2026-12-10), verwerkt:
 - App-icoon (`assets/clipt.ico`, gemaakt met `assets/make_icon.py`): exe's, venster, taakbalk (eigen AppUserModelID) en tray.
 - Tijdlijn/schuifjes haperden: tijdlijn nu in 3 lagen (basis met gecachte golfvormen / trim / afspeelkop), bewerkingen 400 ms na de laatste wijziging opgeslagen.
 - **Besluit:** Clipt omzeilt geen DRM. Beschermde video (Netflix, Prime, Disney+ enz.) wordt zwart opgenomen; dat is Windows/GPU-beveiliging en blijft zo.
+
+## 8d. Stand fase 3 (2026-12-10)
+
+- **Knippen:** `S` knipt op de afspeelkop; klik een stuk aan in de tijdlijn (geel kader) en `Del` haalt het eruit of zet het terug (gearceerd rood = weg). Afspelen springt over weggeknipte stukken; export plakt de stukken aan elkaar (video `trim`+`concat`, audio eerst gemixt en dan op dezelfde plekken geknipt).
+- **Bijsnijden:** `C` of knop "Bijsnijden" → kader over de preview (verplaatsen, hoeken slepen; bij "Vrij" ook de randen). Presets: Niet bijsnijden, Vrij, 16:9, 9:16 (Shorts/TikTok), 1:1, 4:3. Buiten het kader wordt donker getoond. Export in de bronpixels (9:16 uit 1080p = 608×1080, geen opschaling); bitrate van "origineel" schaalt mee met het oppervlak.
+- **Solo** per spoor (knop S), naast aan/uit en volume.
+- **Ongedaan maken / opnieuw:** `Ctrl+Z`, `Ctrl+Y` / `Ctrl+Shift+Z` en knoppen. Eén stap per actie; een sleepbeweging of schuifje = één stap (vastgelegd 400 ms na de laatste wijziging). "Herstel alles" is zelf ook ongedaan te maken.
+- **10 MB-hint:** "Knip nog ± X s weg voor 720p60" als een betere stap binnen bereik is.
+- Bewerkingen blijven in `<clip>.mp4.json` (nieuw: Splits, Removed, Solo, Crop, CropPreset).
+
+Getest door Claude: exports met 2 stukken + 9:16 (7,01 s, 608×1080, origineel via NVENC 0,9 s, 10 MB-versie 1,3 s); in het venster knippen → stuk weg → 9:16 → undo (geen crop) → redo (crop terug).
+Nog niet getest: bediening met muis (kader slepen, stuk aanklikken), geluid bij het overslaan van stukken, lange clips.
 
 ## 9. Risico's / te verifiëren in fase 0
 - ~~Process loopback op Win10 22H2~~ ✅ werkt, en vangt apps ongeacht hun uitvoerapparaat (fase 0).

@@ -105,6 +105,19 @@ public partial class App : Application
                 sw.Restart();
                 var plan = await Media.Exporter.ExportSmallAsync(info, edit, Settings.SizeLimitMB, Path.Combine(outDir, "small.mp4"), prog, default);
                 Log.Info($"small {plan.Label}: {new FileInfo(Path.Combine(outDir, "small.mp4")).Length:N0} bytes, {sw.Elapsed.TotalSeconds:0.0}s");
+
+                // Cuts + 9:16 crop: keep 1–3 s and 5–(end-1) s.
+                edit.Splits = new() { 3, 5 };
+                edit.ToggleRemoved(3, 5);
+                edit.CropPreset = "9:16";
+                edit.Crop = Controls.CropOverlay.Centered(9.0 / 16, info.Width, info.Height);
+                Log.Info($"cut edit: kept {string.Join(", ", edit.Kept().Select(k => $"{k.Start:0.##}-{k.End:0.##}"))} = {edit.Length:0.00}s, crop {edit.CropPixels(info)}");
+                sw.Restart();
+                await Media.Exporter.ExportOriginalAsync(info, edit, Path.Combine(outDir, "cut-crop.mp4"), prog, default);
+                Log.Info($"original cut+crop: {new FileInfo(Path.Combine(outDir, "cut-crop.mp4")).Length:N0} bytes, {sw.Elapsed.TotalSeconds:0.0}s");
+                sw.Restart();
+                plan = await Media.Exporter.ExportSmallAsync(info, edit, Settings.SizeLimitMB, Path.Combine(outDir, "cut-crop-small.mp4"), prog, default);
+                Log.Info($"small cut+crop {plan.Label}: {new FileInfo(Path.Combine(outDir, "cut-crop-small.mp4")).Length:N0} bytes, {sw.Elapsed.TotalSeconds:0.0}s");
             }
             catch (Exception ex) { Log.Error("test export", ex); }
         }).Wait();
@@ -115,6 +128,7 @@ public partial class App : Application
     {
         await Task.Delay(3000);
         var editor = (win.Content as System.Windows.Controls.Grid)?.Children.OfType<System.Windows.Controls.ContentControl>().First().Content as Views.EditorView;
+        if (page == "edit") Log.Info($"smoke edit: {editor?.SmokeEdit()}");
         editor?.SmokePlay();
         await Task.Delay(2000);
         Log.Info($"smoke: {editor?.SmokeState()}");

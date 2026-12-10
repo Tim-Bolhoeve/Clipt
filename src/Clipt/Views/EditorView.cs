@@ -2,9 +2,9 @@ using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Clipt.Controls;
 using Clipt.Core;
 using Clipt.Media;
@@ -12,18 +12,25 @@ using Microsoft.Win32;
 
 namespace Clipt.Views;
 
-/// <summary>Editor: preview, trim on the timeline, per-track volume, export original / size-limited.</summary>
+/// <summary>
+/// Editor: preview with crop frame, timeline with trim + cuts, per-track volume/mute/solo, undo/redo,
+/// export original / size-limited. All edits live in a ClipEdit that is saved next to the clip.
+/// </summary>
 public sealed class EditorView : UserControl, IDisposable
 {
     readonly string _path;
     readonly Action _back;
     readonly Grid _previewHost = new() { Background = Brushes.Black };
     readonly Image _preview = new() { Stretch = Stretch.Uniform };
+    readonly CropOverlay _crop = new();
     readonly TextBlock _loading = new() { Text = "Clip laden…", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = Brushes.Gray };
     readonly Timeline _timeline = new() { Margin = new Thickness(0, 10, 0, 0) };
     readonly Button _play = new() { Content = "▶", Width = 46, FontSize = 15, Padding = new Thickness(0, 6, 0, 6), ToolTip = "Afspelen / pauze (spatie)" };
-    readonly TextBlock _time = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0), FontFamily = new FontFamily("Consolas") };
-    readonly TextBlock _sel = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0) };
+    readonly TextBlock _time = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 6, 0), FontFamily = new FontFamily("Consolas") };
+    readonly TextBlock _sel = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
+    readonly Button _cropBtn = Tool("Bijsnijden [C]", "Kader over het beeld slepen; Enter of C = klaar");
+    readonly ComboBox _cropPreset = new() { MinWidth = 150, Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+    readonly Button _undoBtn = Glyph("\uE7A7", "Ongedaan maken (Ctrl+Z)"), _redoBtn = Glyph("\uE7A6", "Opnieuw (Ctrl+Y)");
     readonly StackPanel _mixer = new();
     readonly Button _exportOriginal = new() { Content = "Exporteer origineel", Margin = new Thickness(0, 0, 0, 8) };
     readonly Button _exportSmall = new() { Margin = new Thickness(0, 0, 0, 8) };
@@ -33,14 +40,25 @@ public sealed class EditorView : UserControl, IDisposable
     readonly Button _cancel = new() { Content = "Annuleren", Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(10, 4, 10, 4) };
     readonly Button _showFile = new() { Content = "Map openen", Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 6, 0, 0) };
 
+    static readonly (string Label, string Value, double? Aspect)[] CropPresets =
+    {
+        ("Niet bijsnijden", "none", null), ("Vrij", "free", null), ("16:9", "16:9", 16.0 / 9), ("9:16 (Shorts/TikTok)", "9:16", 9.0 / 16),
+        ("1:1", "1:1", 1), ("4:3", "4:3", 4.0 / 3),
+    };
+
     ClipInfo? _info;
     ClipEdit? _edit;
     ClipPlayer? _player;
     CancellationTokenSource? _exportCts;
     readonly CancellationTokenSource _loadCts = new();
     string? _lastExport;
-    readonly System.Windows.Threading.DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
-    bool _disposed;
+    bool _disposed, _syncing;
+    double? _selT; // time the user clicked: the piece around it is "selected" for the cut tool
+
+    // Undo: _committed is the saved state; changes are committed 400 ms after the last one (one step per drag).
+    readonly DispatcherTimer _commitTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    readonly Stack<string> _undo = new(), _redo = new();
+    string _committed = "";
 
     public bool Busy => _exportCts != null;
 
@@ -48,7 +66,7 @@ public sealed class EditorView : UserControl, IDisposable
     {
         _path = path;
         _back = back;
-        _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); _edit?.Save(_path); };
+        _commitTimer.Tick += (_, _) => Commit();
         Focusable = true;
 
         // Top bar
@@ -59,38 +77,43 @@ public sealed class EditorView : UserControl, IDisposable
             Text = $"{Path.GetFileName(Path.GetDirectoryName(path))}  ·  {File.GetLastWriteTime(path):d MMM yyyy HH:mm}",
             FontSize = 16, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0),
         };
-        var top = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
-        var delete = new Button { Content = "Verwijderen", Padding = new Thickness(10, 5, 10, 5), HorizontalAlignment = HorizontalAlignment.Right };
-        delete.Click += (_, _) =>
-        {
-            if (Busy) return;
-            _player?.Dispose(); // release the file before it goes to the recycle bin
-            _player = null;
-            if (LibraryView.ConfirmDelete(Window.GetWindow(this)!, _path)) _back();
-            else { _loading.Visibility = Visibility.Visible; _loading.Text = "Clip laden…"; SetEnabled(false); _ = LoadAsync(); }
-        };
-        top.Children.Add(backBtn);
-        top.Children.Add(title);
-        var topBar = new DockPanel { Margin = top.Margin };
-        top.Margin = new Thickness(0);
+        var delete = new Button { Content = "Verwijderen", Padding = new Thickness(10, 5, 10, 5) };
+        delete.Click += (_, _) => DeleteClip();
+        var topBar = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
         DockPanel.SetDock(delete, Dock.Right);
         topBar.Children.Add(delete);
-        topBar.Children.Add(top);
+        var left = new StackPanel { Orientation = Orientation.Horizontal };
+        left.Children.Add(backBtn);
+        left.Children.Add(title);
+        topBar.Children.Add(left);
 
         _previewHost.Children.Add(_preview);
+        _previewHost.Children.Add(_crop);
         _previewHost.Children.Add(_loading);
         var previewBorder = new Border { Child = _previewHost, CornerRadius = new CornerRadius(6), ClipToBounds = true, Background = Brushes.Black };
 
-        // Transport
-        var setIn = new Button { Content = "Start hier [I]", Margin = new Thickness(20, 0, 0, 0), Padding = new Thickness(10, 5, 10, 5) };
-        var setOut = new Button { Content = "Einde hier [O]", Margin = new Thickness(6, 0, 0, 0), Padding = new Thickness(10, 5, 10, 5) };
-        var reset = new Button { Content = "Herstel", Margin = new Thickness(6, 0, 0, 0), Padding = new Thickness(10, 5, 10, 5), ToolTip = "Hele clip, volumes op 100%" };
+        // Tool row
+        var setIn = Tool("Start hier [I]", "Begin van de clip op de afspeelkop");
+        var setOut = Tool("Einde hier [O]", "Einde van de clip op de afspeelkop");
+        var split = Tool("Knip [S]", "Knip op de afspeelkop");
+        var remove = Tool("Stuk weg/terug [Del]", "Het geselecteerde stuk (klik erop in de tijdlijn) eruit halen of terugzetten");
+        var reset = Tool("Herstel alles", "Hele clip, geen knippen/bijsnijden, volumes 100%");
         _play.Click += (_, _) => TogglePlay();
         setIn.Click += (_, _) => SetIn();
         setOut.Click += (_, _) => SetOut();
+        split.Click += (_, _) => Split();
+        remove.Click += (_, _) => ToggleRemove();
         reset.Click += (_, _) => ResetEdit();
-        var transport = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
-        foreach (var c in new UIElement[] { _play, _time, setIn, setOut, reset, _sel }) transport.Children.Add(c);
+        _cropBtn.Click += (_, _) => ToggleCropEditing();
+        _undoBtn.Click += (_, _) => Undo();
+        _redoBtn.Click += (_, _) => Redo();
+        foreach (var p in CropPresets) _cropPreset.Items.Add(new ComboBoxItem { Content = p.Label, Tag = p.Value });
+        _cropPreset.SelectionChanged += (_, _) => { if (!_syncing) CropPresetChosen(); };
+        _crop.CropChanged += final => CropDragged(final);
+
+        var tools = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
+        foreach (var c in new UIElement[] { _play, _time, Gap(), setIn, setOut, Gap(), split, remove, Gap(), _cropBtn, _cropPreset, Gap(), _undoBtn, _redoBtn, reset, _sel })
+            tools.Children.Add(c);
 
         // Bottom: mixer (left) + export (right)
         var mixerBox = Panel("AUDIO", _mixer);
@@ -102,7 +125,7 @@ public sealed class EditorView : UserControl, IDisposable
         _smallInfo.Foreground = (Brush)FindResource("Dim");
         foreach (var c in new UIElement[] { _exportOriginal, _exportSmall, _smallInfo, _progress, _status, _cancel, _showFile }) export.Children.Add(c);
         var exportBox = Panel("EXPORT", export);
-        exportBox.Width = 280;
+        exportBox.Width = 290;
         exportBox.Margin = new Thickness(12, 0, 0, 0);
 
         var bottom = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
@@ -112,17 +135,31 @@ public sealed class EditorView : UserControl, IDisposable
 
         var grid = new Grid { Margin = new Thickness(24, 18, 24, 16) };
         for (int i = 0; i < 5; i++) grid.RowDefinitions.Add(new RowDefinition { Height = i == 1 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
-        Add(grid, topBar, 0); Add(grid, previewBorder, 1); Add(grid, transport, 2); Add(grid, _timeline, 3); Add(grid, bottom, 4);
+        Add(grid, topBar, 0); Add(grid, previewBorder, 1); Add(grid, tools, 2); Add(grid, _timeline, 3); Add(grid, bottom, 4);
         Content = grid;
 
         _timeline.SeekRequested += t => { _player?.Seek(t); _timeline.Position = t; UpdateTime(); };
-        _timeline.TrimChanged += () => { if (_player == null || _edit == null) return; _edit.In = _player.In = _timeline.In; _edit.Out = _player.Out = _timeline.Out; EditChanged(); };
+        _timeline.Clicked += t => { _selT = t; SyncTimeline(); };
+        _timeline.TrimChanged += () =>
+        {
+            if (_edit == null) return;
+            _edit.In = _timeline.In; _edit.Out = _timeline.Out;
+            EditChanged();
+        };
+        _timeline.LaneState = i => _edit == null ? (1f, true) : (_edit.Volumes[i], _edit.Audible(i));
         Loaded += (_, _) => { var w = Window.GetWindow(this); if (w != null) w.PreviewKeyDown += OnKey; CompositionTarget.Rendering += OnFrame; };
         Unloaded += (_, _) => { var w = Window.GetWindow(this); if (w != null) w.PreviewKeyDown -= OnKey; CompositionTarget.Rendering -= OnFrame; };
         SetEnabled(false);
         _ = LoadAsync();
     }
 
+    static Button Tool(string text, string tip) => new() { Content = text, ToolTip = tip, Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 4, 4) };
+    static Button Glyph(string glyph, string tip) => new()
+    {
+        Content = new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 14 },
+        ToolTip = tip, Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 0, 4, 4),
+    };
+    static FrameworkElement Gap() => new Border { Width = 12 };
     static void Add(Grid g, UIElement e, int row) { Grid.SetRow(e, row); g.Children.Add(e); }
 
     Border Panel(string title, UIElement content)
@@ -146,26 +183,24 @@ public sealed class EditorView : UserControl, IDisposable
             if (_disposed) return;
             _info = info;
             _edit = ClipEdit.Load(_path, info);
+            _committed = _edit.ToJson();
             _player = new ClipPlayer(info, tracks);
-            for (int i = 0; i < tracks.Count; i++) { _player.Volumes[i] = _edit.Volumes[i]; _player.Muted[i] = _edit.Muted[i]; }
-            _player.In = _edit.In; _player.Out = _edit.Out;
             _player.Stopped += () => { _play.Content = "▶"; UpdateTime(); };
             _preview.Source = _player.Bitmap;
             _loading.Visibility = Visibility.Collapsed;
+            _crop.SourceWidth = Math.Max(2, info.Width);
+            _crop.SourceHeight = Math.Max(2, info.Height);
 
             _timeline.Duration = info.Duration;
-            _timeline.In = _edit.In; _timeline.Out = _edit.Out;
             _timeline.Tracks = tracks;
-            _timeline.Volumes = _player.Volumes;
-            _timeline.Muted = _player.Muted;
             _timeline.InvalidateMeasure();
-            _timeline.Redraw();
-            _player.Seek(_edit.In);
+            SyncAll();
+            _player.Seek(_edit.Kept().FirstOrDefault().Start);
             _timeline.Position = _edit.In;
 
-            BuildMixer(tracks);
+            BuildMixer();
             SetEnabled(true);
-            EditChanged(save: false);
+            EditChanged(save: false, waves: true);
             Focus();
             Log.Info($"editor opened {_path} ({info.Width}x{info.Height}@{info.Fps:0.##}, {info.Duration:0.0}s, {tracks.Count} tracks)");
 
@@ -180,30 +215,160 @@ public sealed class EditorView : UserControl, IDisposable
         }
     }
 
-    void BuildMixer(IReadOnlyList<DecodedTrack> tracks)
+    // ---------- state sync ----------
+
+    /// <summary>Pushes the edit into the player, the timeline and the crop frame.</summary>
+    void SyncAll()
+    {
+        if (_edit == null || _player == null) return;
+        _player.In = _edit.In;
+        _player.Out = _edit.Out;
+        for (int i = 0; i < _player.Volumes.Length; i++)
+        {
+            _player.Volumes[i] = _edit.Volumes[i];
+            _player.Muted[i] = _edit.Muted[i];
+            _player.Solo[i] = _edit.Solo[i];
+        }
+        _player.Removed = _edit.Removed.Select(r => (r[0], r[1])).ToArray();
+        _timeline.In = _edit.In;
+        _timeline.Out = _edit.Out;
+        _crop.Crop = _edit.Crop;
+        _crop.Aspect = CropPresets.FirstOrDefault(p => p.Value == _edit.CropPreset).Aspect;
+        _crop.InvalidateVisual();
+        _syncing = true;
+        _cropPreset.SelectedIndex = _edit.Crop == null && !_crop.Editing ? 0 : Math.Max(1, Array.FindIndex(CropPresets, p => p.Value == _edit.CropPreset));
+        _syncing = false;
+        SyncTimeline();
+    }
+
+    void SyncTimeline()
+    {
+        if (_edit == null) return;
+        _timeline.Splits = _edit.Splits;
+        _timeline.Removed = _edit.Removed.Select(r => (r[0], r[1])).ToList();
+        _timeline.Selected = _selT is double t ? SegmentAt(t) : null;
+        _timeline.RedrawTrim();
+    }
+
+    (double Start, double End)? SegmentAt(double t)
+    {
+        foreach (var s in _edit!.Segments())
+            if (t >= s.Start && t < s.End) return s;
+        return null;
+    }
+
+    /// <summary>Something in the edit changed: update player/timeline/labels and schedule the commit (save + undo step).</summary>
+    void EditChanged(bool save = true, bool waves = false)
+    {
+        if (_info == null || _edit == null) return;
+        SyncAll();
+        if (save) { _commitTimer.Stop(); _commitTimer.Start(); }
+        if (waves) _timeline.Redraw();
+        UpdateLabels();
+    }
+
+    void UpdateLabels()
+    {
+        if (_info == null || _edit == null) return;
+        int limit = App.Settings.SizeLimitMB;
+        _exportSmall.Content = $"Exporteer {limit} MB";
+        var (w, h, _, _) = _edit.CropPixels(_info);
+        double len = _edit.Length;
+        var plan = SmallPlan.Make(w, h, _info.Fps, len, limit);
+        string text;
+        if (plan.TooLong) text = $"Te lang voor {limit} MB: maak de clip korter dan ± {plan.MaxSeconds:0} s.";
+        else
+        {
+            text = $"{limit} MB-versie: {plan.Height}p{plan.Fps}, ± {plan.VideoKbps / 1000.0:0.0} Mbps video.";
+            if (plan.NextStepHint(w, h, _info.Fps, len, limit) is var (sec, label)) text += $" Knip nog ± {Math.Ceiling(sec):0} s weg voor {label}.";
+        }
+        _smallInfo.Text = text;
+        _exportSmall.IsEnabled = !plan.TooLong && !Busy && _player != null;
+        string size = _edit.Crop != null ? $"  ·  {w}×{h}" : "";
+        _sel.Text = $"Lengte {Timeline.Format(len)}{size}";
+        _sel.Foreground = (Brush)FindResource("Dim");
+        _undoBtn.IsEnabled = _undo.Count > 0 || _commitTimer.IsEnabled;
+        _redoBtn.IsEnabled = _redo.Count > 0;
+        UpdateTime();
+    }
+
+    // ---------- undo / redo ----------
+
+    void Commit()
+    {
+        _commitTimer.Stop();
+        if (_edit == null) return;
+        string now = _edit.ToJson();
+        if (now == _committed) return;
+        _undo.Push(_committed);
+        _redo.Clear();
+        _committed = now;
+        _edit.Save(_path);
+        UpdateLabels();
+    }
+
+    void Undo()
+    {
+        if (_edit == null) return;
+        Commit(); // a change still waiting becomes its own step first
+        if (_undo.Count == 0) return;
+        _redo.Push(_committed);
+        Restore(_undo.Pop());
+    }
+
+    void Redo()
+    {
+        if (_edit == null || _redo.Count == 0) return;
+        Commit();
+        _undo.Push(_committed);
+        Restore(_redo.Pop());
+    }
+
+    void Restore(string json)
+    {
+        _committed = json;
+        _edit = ClipEdit.FromJson(json, _info!);
+        _edit.Save(_path);
+        _crop.Editing = false;
+        UpdateCropButton();
+        BuildMixer();
+        EditChanged(save: false, waves: true);
+    }
+
+    // ---------- mixer ----------
+
+    void BuildMixer()
     {
         _mixer.Children.Clear();
+        var tracks = _player!.Tracks;
         if (tracks.Count == 0) _mixer.Children.Add(new TextBlock { Text = "Geen audio in deze clip.", Foreground = (Brush)FindResource("Dim") });
         for (int i = 0; i < tracks.Count; i++)
         {
             int idx = i;
             var row = new Grid { Margin = new Thickness(0, 3, 0, 3) };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(150) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row.ColumnDefinitions.Add(new ColumnDefinition());
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(52) });
-            var on = new CheckBox { Content = tracks[i].Title, IsChecked = !_player!.Muted[i], Style = (Style)FindResource("Switch"), ToolTip = "Spoor aan/uit" };
-            var slider = new Slider { Minimum = 0, Maximum = 200, Value = _player.Volumes[i] * 100, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 10, 0), ToolTip = "Rechtsklik = 100%", IsMoveToPointEnabled = true };
+            var on = new CheckBox { Content = tracks[i].Title, IsChecked = !_edit!.Muted[i], Style = (Style)FindResource("Switch"), ToolTip = "Spoor aan/uit" };
+            var solo = new Button { Content = "S", Width = 28, Padding = new Thickness(0, 3, 0, 3), Margin = new Thickness(12, 0, 0, 0), ToolTip = "Solo: alleen dit spoor horen" };
+            void ShowSolo() => solo.Background = _edit!.Solo[idx] ? (Brush)FindResource("Accent") : (Brush)FindResource("Panel2");
+            ShowSolo();
+            var slider = new Slider { Minimum = 0, Maximum = 200, Value = _edit.Volumes[i] * 100, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 10, 0), ToolTip = "Rechtsklik = 100%", IsMoveToPointEnabled = true };
             var pct = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Right };
             void Show() => pct.Text = $"{slider.Value:0}%";
             Show();
-            on.Click += (_, _) => { _player!.Muted[idx] = _edit!.Muted[idx] = on.IsChecked != true; EditChanged(waves: true); };
-            slider.ValueChanged += (_, _) => { _player!.Volumes[idx] = _edit!.Volumes[idx] = (float)(slider.Value / 100); Show(); EditChanged(waves: true); };
+            on.Click += (_, _) => { _edit!.Muted[idx] = on.IsChecked != true; EditChanged(waves: true); Commit(); };
+            solo.Click += (_, _) => { _edit!.Solo[idx] = !_edit.Solo[idx]; ShowSolo(); EditChanged(waves: true); Commit(); };
+            slider.ValueChanged += (_, _) => { _edit!.Volumes[idx] = (float)(slider.Value / 100); Show(); EditChanged(waves: true); };
             slider.MouseRightButtonUp += (_, e) => { slider.Value = 100; e.Handled = true; };
-            Grid.SetColumn(slider, 1); Grid.SetColumn(pct, 2);
-            row.Children.Add(on); row.Children.Add(slider); row.Children.Add(pct);
+            Grid.SetColumn(solo, 1); Grid.SetColumn(slider, 2); Grid.SetColumn(pct, 3);
+            row.Children.Add(on); row.Children.Add(solo); row.Children.Add(slider); row.Children.Add(pct);
             _mixer.Children.Add(row);
         }
     }
+
+    // ---------- tools ----------
 
     void SetEnabled(bool on)
     {
@@ -212,32 +377,18 @@ public sealed class EditorView : UserControl, IDisposable
         _cancel.Visibility = Busy ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    /// <summary>Saves the edit (non-destructive sidecar) and refreshes labels/timeline.</summary>
-    void EditChanged(bool save = true, bool waves = false)
-    {
-        if (_info == null || _edit == null) return;
-        if (save) { _saveTimer.Stop(); _saveTimer.Start(); } // written shortly after the last change, not on every drag step
-        if (waves) _timeline.Redraw(); else _timeline.RedrawTrim();
-        int limit = App.Settings.SizeLimitMB;
-        _exportSmall.Content = $"Exporteer {limit} MB";
-        var plan = SmallPlan.Make(_info, _edit.Length, limit);
-        _smallInfo.Text = plan.TooLong
-            ? $"Te lang voor {limit} MB: maak de clip korter dan ± {plan.MaxSeconds:0} s."
-            : $"{limit} MB-versie: {plan.Height}p{plan.Fps}, ± {plan.VideoKbps / 1000.0:0.0} Mbps video.";
-        _exportSmall.IsEnabled = !plan.TooLong && !Busy;
-        _sel.Text = $"Selectie {Timeline.Format(_edit.Length)}";
-        _sel.Foreground = (Brush)FindResource("Dim");
-        UpdateTime();
-    }
-
     void ResetEdit()
     {
-        if (_info == null || _edit == null || _player == null) return;
-        _edit.In = _player.In = _timeline.In = 0;
-        _edit.Out = _player.Out = _timeline.Out = _info.Duration;
-        for (int i = 0; i < _player.Volumes.Length; i++) { _edit.Volumes[i] = _player.Volumes[i] = 1; _edit.Muted[i] = _player.Muted[i] = false; }
-        BuildMixer(_player.Tracks);
+        if (_info == null || _edit == null) return;
+        var fresh = ClipEdit.FromJson("{}", _info);
+        fresh.In = 0; fresh.Out = _info.Duration;
+        _edit = fresh;
+        _selT = null;
+        _crop.Editing = false;
+        UpdateCropButton();
+        BuildMixer();
         EditChanged(waves: true);
+        Commit();
     }
 
     void TogglePlay()
@@ -249,20 +400,112 @@ public sealed class EditorView : UserControl, IDisposable
 
     void SetIn()
     {
-        if (_player == null) return;
-        _timeline.In = Math.Min(_player.Position, _timeline.Out - 0.5);
-        _timeline.In = Math.Max(0, _timeline.In);
-        _edit!.In = _player.In = _timeline.In;
+        if (_player == null || _edit == null) return;
+        _edit.In = Math.Clamp(_player.Position, 0, _edit.Out - 0.5);
         EditChanged();
+        Commit();
     }
 
     void SetOut()
     {
-        if (_player == null) return;
-        _timeline.Out = Math.Max(_player.Position, _timeline.In + 0.5);
-        _timeline.Out = Math.Min(_info!.Duration, _timeline.Out);
-        _edit!.Out = _player.Out = _timeline.Out;
+        if (_player == null || _edit == null) return;
+        _edit.Out = Math.Clamp(_player.Position, _edit.In + 0.5, _info!.Duration);
         EditChanged();
+        Commit();
+    }
+
+    void Split()
+    {
+        if (_player == null || _edit == null) return;
+        double t = Math.Round(_player.Position, 3);
+        if (t <= _edit.In + 0.1 || t >= _edit.Out - 0.1 || _edit.Splits.Any(s => Math.Abs(s - t) < 0.1)) { Hint("Hier kan niet geknipt worden (te dicht bij een rand of knip)."); return; }
+        _edit.Splits.Add(t);
+        _edit.Splits.Sort();
+        _selT = t + 0.001; // select the piece right of the cut
+        EditChanged();
+        Commit();
+    }
+
+    void ToggleRemove()
+    {
+        if (_player == null || _edit == null) return;
+        var seg = SegmentAt(_selT ?? _player.Position);
+        if (seg is not var (a, b)) return;
+        bool wasRemoved = _edit.IsRemoved(a, b);
+        _edit.ToggleRemoved(a, b);
+        if (_edit.Kept().Count == 0)
+        {
+            _edit.ToggleRemoved(a, b);
+            Hint("Er moet minstens één stuk overblijven.");
+            return;
+        }
+        if (!wasRemoved && _player.Position >= a && _player.Position < b) _player.Seek(Math.Min(b, _edit.Out - 0.01));
+        EditChanged();
+        Commit();
+    }
+
+    void Hint(string text)
+    {
+        _status.Foreground = (Brush)FindResource("Dim");
+        _status.Text = text;
+    }
+
+    void ToggleCropEditing()
+    {
+        if (_edit == null) return;
+        if (_crop.Editing) { FinishCrop(); return; }
+        if (_edit.Crop == null) { _edit.CropPreset = "free"; _edit.Crop = new double[] { 0.1, 0.1, 0.8, 0.8 }; }
+        _crop.Editing = true;
+        UpdateCropButton();
+        EditChanged();
+    }
+
+    void FinishCrop()
+    {
+        _crop.Editing = false;
+        UpdateCropButton();
+        // A frame that is (almost) the whole picture means "no crop".
+        if (_edit!.Crop is { } c && c[2] > 0.995 && c[3] > 0.995) _edit.Crop = null;
+        EditChanged();
+        Commit();
+    }
+
+    void UpdateCropButton()
+    {
+        _cropBtn.Content = _crop.Editing ? "Klaar [C]" : "Bijsnijden [C]";
+        if (_crop.Editing) _cropBtn.Style = (Style)FindResource("AccentButton");
+        else _cropBtn.ClearValue(StyleProperty); // back to the theme's implicit button style
+        _cropBtn.Padding = new Thickness(10, 5, 10, 5);
+        _cropBtn.Margin = new Thickness(0, 0, 4, 4);
+    }
+
+    void CropPresetChosen()
+    {
+        if (_edit == null || _info == null || _cropPreset.SelectedItem is not ComboBoxItem { Tag: string v }) return;
+        if (v == "none")
+        {
+            _edit.Crop = null;
+            _edit.CropPreset = "free";
+            _crop.Editing = false;
+        }
+        else
+        {
+            var aspect = CropPresets.First(p => p.Value == v).Aspect;
+            _edit.CropPreset = v;
+            _edit.Crop = aspect == null ? (_edit.Crop ?? new double[] { 0.1, 0.1, 0.8, 0.8 }) : CropOverlay.Centered(aspect, _info.Width, _info.Height);
+            _crop.Editing = true;
+        }
+        UpdateCropButton();
+        EditChanged();
+        Commit();
+    }
+
+    void CropDragged(bool final)
+    {
+        if (_edit == null) return;
+        _edit.Crop = _crop.Crop;
+        UpdateLabels();
+        if (final) { _commitTimer.Stop(); Commit(); }
     }
 
     void Step(double dt)
@@ -279,12 +522,20 @@ public sealed class EditorView : UserControl, IDisposable
     {
         if (_player == null || Keyboard.FocusedElement is TextBox) return;
         double frame = 1.0 / (_info!.Fps > 0 ? _info.Fps : 60);
-        bool shift = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
+        var mods = Keyboard.Modifiers;
+        bool shift = mods.HasFlag(ModifierKeys.Shift), ctrl = mods.HasFlag(ModifierKeys.Control);
         switch (e.Key)
         {
+            case Key.Z when ctrl && shift: Redo(); break;
+            case Key.Z when ctrl: Undo(); break;
+            case Key.Y when ctrl: Redo(); break;
             case Key.Space: TogglePlay(); break;
-            case Key.I: SetIn(); break;
-            case Key.O: SetOut(); break;
+            case Key.I when mods == ModifierKeys.None: SetIn(); break;
+            case Key.O when mods == ModifierKeys.None: SetOut(); break;
+            case Key.S when mods == ModifierKeys.None: Split(); break;
+            case Key.C when mods == ModifierKeys.None: ToggleCropEditing(); break;
+            case Key.Enter or Key.Escape when _crop.Editing: FinishCrop(); break;
+            case Key.Delete or Key.Back: ToggleRemove(); break;
             case Key.Left: Step(shift ? -1 : -frame); break;
             case Key.Right: Step(shift ? 1 : frame); break;
             case Key.Home: Step(-_info.Duration); break;
@@ -307,9 +558,23 @@ public sealed class EditorView : UserControl, IDisposable
         _time.Text = $"{Timeline.Format(_player.Position)} / {Timeline.Format(_info.Duration)}";
     }
 
+    void DeleteClip()
+    {
+        if (Busy) return;
+        Commit();
+        _player?.Dispose(); // release the file before it goes to the recycle bin
+        _player = null;
+        if (LibraryView.ConfirmDelete(Window.GetWindow(this)!, _path)) _back();
+        else { _loading.Visibility = Visibility.Visible; _loading.Text = "Clip laden…"; SetEnabled(false); _ = LoadAsync(); }
+    }
+
+    // ---------- export ----------
+
     async Task ExportAsync(bool small)
     {
         if (_info == null || _edit == null || Busy) return;
+        if (_crop.Editing) FinishCrop();
+        Commit();
         var s = App.Settings;
         string folder = Directory.Exists(s.LastExportFolder) ? s.LastExportFolder : s.ExportsFolder;
         Directory.CreateDirectory(folder);
@@ -345,7 +610,7 @@ public sealed class EditorView : UserControl, IDisposable
         SetEnabled(true);
         var sw = Stopwatch.StartNew();
         var progress = new Progress<double>(p => _progress.Value = p);
-        var edit = new ClipEdit { In = _edit.In, Out = _edit.Out, Volumes = (float[])_edit.Volumes.Clone(), Muted = (bool[])_edit.Muted.Clone() };
+        var edit = _edit.Clone();
         try
         {
             string extra = "";
@@ -384,18 +649,37 @@ public sealed class EditorView : UserControl, IDisposable
             _exportCts = null;
             _progress.Visibility = Visibility.Collapsed;
             SetEnabled(_player != null);
-            EditChanged(save: false);
+            UpdateLabels();
         }
     }
 
+    // ---------- dev checks ----------
+
     internal void SmokePlay() { if (_player != null) Array.Fill(_player.Muted, true); TogglePlay(); } // silent: dev check only
     internal string SmokeState() => _player == null ? $"not loaded: {_loading.Text}" : $"playing={_player.Playing} pos={_player.Position:0.00} tracks={_player.Tracks.Count}";
+
+    /// <summary>Dev check: cut a piece out, crop to 9:16, undo the crop, redo it. Returns a summary.</summary>
+    internal string SmokeEdit()
+    {
+        if (_player == null || _edit == null) return "not loaded";
+        _player.Pause();
+        _player.Seek(3); Split();
+        _player.Seek(5); Split();
+        _selT = 4; ToggleRemove();
+        _cropPreset.SelectedIndex = 3; // 9:16
+        string withCrop = $"kept={string.Join(",", _edit.Kept().Select(k => $"{k.Start:0.0}-{k.End:0.0}"))} crop={(_edit.Crop == null ? "none" : string.Join(",", _edit.Crop.Select(c => c.ToString("0.000"))))}";
+        Undo();
+        string afterUndo = $"crop after undo={(_edit.Crop == null ? "none" : "set")}";
+        Redo();
+        FinishCrop();
+        return $"{withCrop}; {afterUndo}; crop after redo={(_edit.Crop == null ? "none" : "set")}; undo={_undo.Count} length={_edit.Length:0.00}";
+    }
 
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
-        if (_saveTimer.IsEnabled) { _saveTimer.Stop(); _edit?.Save(_path); }
+        Commit();
         _loadCts.Cancel();
         _exportCts?.Cancel();
         CompositionTarget.Rendering -= OnFrame;

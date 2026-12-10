@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using Clipt.Core;
 using Clipt.Recorder.Audio;
 using Clipt.Recorder.Buffer;
 using Clipt.Recorder.Clips;
@@ -8,16 +9,19 @@ using Clipt.Recorder.Win32;
 
 namespace Clipt.Recorder;
 
-/// <summary>Wires capture, audio, ring buffer, clip saving and the tray together.</summary>
+/// <summary>Wires capture, audio, ring buffer, clip saving and the tray together. Reloads when settings.json changes.</summary>
 public sealed unsafe class RecorderApp : IDisposable
 {
-    readonly Settings _settings;
+    Settings _settings;
     readonly string _settingsPath;
     readonly TrayWindow _tray;
+    readonly FileSystemWatcher _watcher;
+    System.Threading.Timer? _reloadTimer;
     VideoPipeline? _video;
     AudioEngine? _audio;
     SegmentRing? _ring;
     ClipSaver? _saver;
+    string? _lastClip;
 
     /// <summary>Test hook: --test-clip N saves a clip after N seconds and exits.</summary>
     public int TestClipAfterSeconds { get; init; }
@@ -29,31 +33,27 @@ public sealed unsafe class RecorderApp : IDisposable
         _tray = new TrayWindow("Clipt");
         _tray.HotkeyPressed += SaveClip;
         _tray.Command += OnCommand;
+        _tray.BalloonClicked += () => OpenUi(_lastClip);
+
+        _watcher = new FileSystemWatcher(Path.GetDirectoryName(settingsPath)!, Path.GetFileName(settingsPath))
+        {
+            NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.FileName,
+        };
+        _watcher.Changed += (_, _) => ScheduleReload();
+        _watcher.Created += (_, _) => ScheduleReload();
+        _watcher.Renamed += (_, _) => ScheduleReload();
+        _watcher.EnableRaisingEvents = true;
     }
 
     public int Run()
     {
-        try { StartRecording(); }
+        try { Ffmpeg.Init(); StartRecording(); }
         catch (Exception e)
         {
             Log.Error("start failed", e);
             _tray.Notify("Clipt kan niet opnemen", e.Message, error: true);
         }
-
-        var hk = HotkeyDef.Parse(_settings.Hotkey);
-        if (hk is { } def && _tray.RegisterHotkey(def))
-        {
-            _tray.HotkeyLabel = def.Text;
-            Log.Info($"hotkey {def.Text} registered");
-        }
-        else
-        {
-            int err = Marshal.GetLastWin32Error();
-            string why = hk == null ? $"'{_settings.Hotkey}' is geen geldige toetscombinatie"
-                : $"{_settings.Hotkey} wordt al door een ander programma gebruikt (bijv. de NVIDIA-overlay)";
-            Log.Warn($"hotkey not registered: {why} (err {err})");
-            _tray.Notify("Sneltoets werkt niet", why + ". Kies een andere in de instellingen.", error: true);
-        }
+        RegisterHotkey();
 
         if (TestClipAfterSeconds > 0)
             new Thread(() =>
@@ -70,9 +70,26 @@ public sealed unsafe class RecorderApp : IDisposable
         return 0;
     }
 
+    void RegisterHotkey()
+    {
+        _tray.UnregisterHotkey();
+        var hk = HotkeyDef.Parse(_settings.Hotkey);
+        if (hk is { } def && _tray.RegisterHotkey(def))
+        {
+            _tray.HotkeyLabel = def.Text;
+            Log.Info($"hotkey {def.Text} registered");
+            return;
+        }
+        int err = Marshal.GetLastWin32Error();
+        string why = hk == null ? $"'{_settings.Hotkey}' is geen geldige toetscombinatie"
+            : $"{_settings.Hotkey} wordt al door een ander programma gebruikt (bijv. de NVIDIA-overlay)";
+        Log.Warn($"hotkey not registered: {why} (err {err})");
+        _tray.HotkeyLabel = "";
+        _tray.Notify("Sneltoets werkt niet", why + ". Kies een andere in de instellingen.", error: true);
+    }
+
     void StartRecording()
     {
-        Ffmpeg.Init();
         Directory.CreateDirectory(_settings.ClipsFolder);
 
         _video = new VideoPipeline(_settings);
@@ -83,12 +100,13 @@ public sealed unsafe class RecorderApp : IDisposable
         _ring = new SegmentRing(_settings.BufferFolder, _settings.SecondsBack + _settings.SecondsAfter + 10);
         _ring.AddStream(_video.Encoder.Context);
         var tracks = _audio.Tracks;
+        var ring = _ring;
         for (int i = 0; i < tracks.Count; i++)
         {
-            int stream = _ring.AddStream(tracks[i].Encoder.Context);
-            tracks[i].Encoder.Sink = p => _ring.WriteAudio(stream, (FFmpeg.AutoGen.AVPacket*)p);
+            int stream = ring.AddStream(tracks[i].Encoder.Context);
+            tracks[i].Encoder.Sink = p => ring.WriteAudio(stream, (FFmpeg.AutoGen.AVPacket*)p);
         }
-        _video.Encoder.SetSink(p => _ring.WriteVideo((FFmpeg.AutoGen.AVPacket*)p));
+        _video.Encoder.SetSink(p => ring.WriteVideo((FFmpeg.AutoGen.AVPacket*)p));
         _video.OnFatal = msg => _tray.Invoke(() => _tray.Notify("Clipt", msg, error: true));
         _saver = new ClipSaver(_settings, _ring, tracks.Select(t => t.Name).ToArray());
 
@@ -99,6 +117,45 @@ public sealed unsafe class RecorderApp : IDisposable
         new Thread(() => { Thread.Sleep(5000); LogMemory("5 s after start"); }) { IsBackground = true }.Start();
     }
 
+    void StopRecording()
+    {
+        // Let a running clip save finish before its segments disappear.
+        for (int i = 0; i < 100 && _saver?.Busy == true; i++) Thread.Sleep(100);
+        _video?.Stop();
+        _audio?.Dispose();
+        _ring?.Dispose();
+        _video?.Dispose();
+        _video = null; _audio = null; _ring = null; _saver = null;
+    }
+
+    void ScheduleReload()
+    {
+        _reloadTimer?.Dispose();
+        _reloadTimer = new System.Threading.Timer(_ => _tray.Invoke(Reload), null, 600, Timeout.Infinite);
+    }
+
+    void Reload()
+    {
+        Settings next;
+        try { next = Settings.LoadOrCreate(_settingsPath); }
+        catch (Exception e) { Log.Warn($"reload failed: {e.Message}"); return; }
+        var prev = _settings;
+        _settings = next;
+        if (next.Hotkey != prev.Hotkey) RegisterHotkey();
+        if (next.CaptureDiffers(prev) || _video == null)
+        {
+            Log.Info("settings changed, restarting capture");
+            StopRecording();
+            try { StartRecording(); }
+            catch (Exception e)
+            {
+                Log.Error("restart failed", e);
+                _tray.Notify("Clipt kan niet opnemen", e.Message, error: true);
+            }
+        }
+        else if (_saver != null) _saver.Settings = next;
+    }
+
     void SaveClip()
     {
         if (_saver == null) { _tray.Notify("Clipt", "Er wordt niet opgenomen.", error: true); return; }
@@ -106,8 +163,9 @@ public sealed unsafe class RecorderApp : IDisposable
         _saver.SaveAsync(
             path => _tray.Invoke(() =>
             {
+                _lastClip = path;
                 if (_settings.ClipSound) ClipSound.Play();
-                _tray.Notify("Clip opgeslagen", Path.GetFileName(path));
+                _tray.Notify("Clip opgeslagen", Path.GetFileName(path) + "\nKlik om te bewerken.");
             }),
             err => _tray.Invoke(() => _tray.Notify("Clip mislukt", err, error: true)));
     }
@@ -117,16 +175,33 @@ public sealed unsafe class RecorderApp : IDisposable
         switch (id)
         {
             case TrayWindow.CMD_CLIP: SaveClip(); break;
-            case TrayWindow.CMD_OPEN:
+            case TrayWindow.CMD_OPEN: OpenUi(null); break;
+            case TrayWindow.CMD_FOLDER:
                 Directory.CreateDirectory(_settings.ClipsFolder);
                 Process.Start(new ProcessStartInfo("explorer.exe", $"\"{_settings.ClipsFolder}\"") { UseShellExecute = true });
                 break;
-            case TrayWindow.CMD_SETTINGS:
-                Process.Start(new ProcessStartInfo("notepad.exe", $"\"{_settingsPath}\"") { UseShellExecute = true });
-                _tray.Notify("Instellingen", "Na opslaan Clipt opnieuw starten om ze toe te passen.");
-                break;
+            case TrayWindow.CMD_SETTINGS: OpenUi(null, "--settings-page"); break;
             case TrayWindow.CMD_EXIT: _tray.Close(); break;
         }
+    }
+
+    /// <summary>Starts the Clipt window (Clipt.exe next to us, or `dotnet exec Clipt.dll` for dev builds).</summary>
+    void OpenUi(string? clip, string? extra = null)
+    {
+        try
+        {
+            string dir = AppContext.BaseDirectory;
+            string args = (clip != null ? $"--open \"{clip}\" " : "") + (extra ?? "");
+            string exe = Path.Combine(dir, "Clipt.exe"), dll = Path.Combine(dir, "Clipt.dll");
+            ProcessStartInfo psi;
+            if (File.Exists(exe)) psi = new ProcessStartInfo(exe, args);
+            else if (File.Exists(dll)) psi = new ProcessStartInfo(Environment.ProcessPath!, $"exec \"{dll}\" {args}");
+            else { _tray.Notify("Clipt", "Het Clipt-venster is niet gevonden.", error: true); return; }
+            psi.UseShellExecute = false;
+            psi.CreateNoWindow = true;
+            Process.Start(psi);
+        }
+        catch (Exception e) { Log.Error("open UI", e); }
     }
 
     static void LogMemory(string label)
@@ -149,11 +224,10 @@ public sealed unsafe class RecorderApp : IDisposable
 
     public void Dispose()
     {
+        _watcher.Dispose();
+        _reloadTimer?.Dispose();
         _tray.UnregisterHotkey();
-        _video?.Stop();
-        _audio?.Dispose();
-        _ring?.Dispose();
-        _video?.Dispose();
+        StopRecording();
         _tray.Dispose();
         Log.Info("stopped");
     }

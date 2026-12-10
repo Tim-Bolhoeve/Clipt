@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 using FFmpeg.AutoGen;
 using static FFmpeg.AutoGen.ffmpeg;
 
-namespace Clipt.Recorder;
+namespace Clipt.Core;
 
 public static unsafe class Ffmpeg
 {

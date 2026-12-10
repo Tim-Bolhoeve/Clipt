@@ -1,54 +1,8 @@
+using Clipt.Core;
+using Clipt.Core.Audio;
 using System.Runtime.InteropServices;
 
 namespace Clipt.Recorder.Audio;
-
-internal static partial class Wasapi
-{
-    public static IAudioClient ActivateEndpointById(string id)
-    {
-        var en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
-        Check(en.GetDevice(id, out var dev), "GetDevice");
-        var iid = IID_IAudioClient;
-        Check(dev.Activate(ref iid, 0x17, IntPtr.Zero, out var o), "IMMDevice.Activate");
-        return (IAudioClient)o;
-    }
-
-    public static string DefaultEndpointId(int dataFlow)
-    {
-        var en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
-        if (en.GetDefaultAudioEndpoint(dataFlow, 0, out var d) < 0) return "";
-        d.GetId(out var id);
-        return id;
-    }
-
-    /// <summary>PIDs that have an audio session (active or not) on any active render endpoint.</summary>
-    public static HashSet<uint> RenderSessionPids()
-    {
-        var pids = new HashSet<uint>();
-        var en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
-        if (en.EnumAudioEndpoints(0, 1, out var colPtr) < 0) return pids;
-        var col = (IMMDeviceCollection)Marshal.GetObjectForIUnknown(colPtr);
-        Marshal.Release(colPtr);
-        col.GetCount(out uint n);
-        var iid = new Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F");
-        for (uint i = 0; i < n; i++)
-        {
-            if (col.Item(i, out var dev) < 0) continue;
-            if (dev.Activate(ref iid, 0x17, IntPtr.Zero, out var o) < 0) continue;
-            var mgr = (IAudioSessionManager2)o;
-            if (mgr.GetSessionEnumerator(out var se) < 0) continue;
-            se.GetCount(out int sc);
-            for (int k = 0; k < sc; k++)
-            {
-                if (se.GetSession(k, out var s) < 0) continue;
-                s.GetState(out int state);
-                s.GetProcessId(out uint pid);
-                if (pid != 0 && state != 2 /*expired*/) pids.Add(pid);
-            }
-        }
-        return pids;
-    }
-}
 
 /// <summary>
 /// Float stereo samples placed on the shared timeline (sample position = clock seconds × 48000).

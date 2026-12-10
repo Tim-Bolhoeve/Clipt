@@ -1,3 +1,5 @@
+using Clipt.Core;
+using Clipt.Core.Audio;
 using System.Diagnostics;
 using System.Text;
 using Clipt.Recorder.Buffer;
@@ -12,7 +14,8 @@ namespace Clipt.Recorder.Clips;
 /// </summary>
 public sealed class ClipSaver
 {
-    readonly Settings _settings;
+    Settings _settings;
+    public Settings Settings { set => _settings = value; }
     readonly SegmentRing _ring;
     readonly string[] _trackTitles;
     int _busy;

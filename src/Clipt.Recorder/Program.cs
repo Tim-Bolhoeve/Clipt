@@ -1,3 +1,5 @@
+using Clipt.Core;
+using Clipt.Core.Audio;
 // Clipt.Recorder — always-on tray process: keeps the last N seconds of screen + audio and saves a clip on Alt+Z.
 // Args: [--settings <path>] [--test-clip <seconds>]
 using System.Runtime.InteropServices;

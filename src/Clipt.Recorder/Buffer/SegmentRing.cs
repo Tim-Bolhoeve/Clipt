@@ -1,3 +1,5 @@
+using Clipt.Core;
+using Clipt.Core.Audio;
 using FFmpeg.AutoGen;
 using static FFmpeg.AutoGen.ffmpeg;
 

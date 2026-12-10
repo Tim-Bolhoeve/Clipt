@@ -1,0 +1,141 @@
+using System.IO.Pipes;
+using System.Windows;
+using System.Windows.Threading;
+using Clipt.Core;
+
+namespace Clipt;
+
+public partial class App : Application
+{
+    const string PipeName = "Clipt.UI";
+    Mutex? _mutex;
+    static bool Smoke;
+
+    public static Settings Settings { get; private set; } = new();
+    public static string SettingsPath => Settings.DefaultPath;
+
+    public static void SaveSettings()
+    {
+        try { Settings.Save(SettingsPath); } catch (Exception e) { Log.Warn($"settings save: {e.Message}"); }
+    }
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        if (e.Args is ["--test-export", var clip, var outDir]) { TestExport(clip, outDir); return; }
+        _mutex = new Mutex(true, @"Local\Clipt.UI", out bool first);
+        if (!first)
+        {
+            // Already open: hand over the arguments and quit.
+            try
+            {
+                using var c = new NamedPipeClientStream(".", PipeName, PipeDirection.Out);
+                c.Connect(1500);
+                using var w = new StreamWriter(c);
+                w.Write(string.Join("\n", e.Args));
+            }
+            catch { }
+            Shutdown();
+            return;
+        }
+
+        Smoke = e.Args.Length > 0 && e.Args[0] == "--smoke";
+        Log.Init(Settings.AppDataFolder, "clipt.log");
+        DispatcherUnhandledException += (_, ex) =>
+        {
+            Log.Error("ui", ex.Exception);
+            if (Smoke) { Shutdown(1); ex.Handled = true; return; }
+            MessageBox.Show(ex.Exception.Message, "Clipt", MessageBoxButton.OK, MessageBoxImage.Error);
+            ex.Handled = true;
+        };
+        Settings = Settings.LoadOrCreate(SettingsPath);
+        try { Ffmpeg.Init(); }
+        catch (Exception ex)
+        {
+            MessageBox.Show("FFmpeg niet gevonden: " + ex.Message, "Clipt", MessageBoxButton.OK, MessageBoxImage.Error);
+            Shutdown();
+            return;
+        }
+
+        var win = new MainWindow();
+        MainWindow = win;
+        if (e.Args is ["--smoke", var smokeClip, var png, ..])
+        {
+            // Dev check: off screen, never activated; opens the clip, plays 2 s, saves a render of the window, quits.
+            win.WindowStartupLocation = WindowStartupLocation.Manual;
+            win.Left = -20000; win.Top = -20000; win.ShowActivated = false; win.ShowInTaskbar = false;
+            win.Show();
+            win.OpenClip(smokeClip);
+            _ = SmokeAsync(win, png, e.Args.Length > 3 ? e.Args[3] : null);
+            return;
+        }
+        win.Show();
+        win.HandleArgs(e.Args);
+        new Thread(ListenPipe) { IsBackground = true, Name = "ui-pipe" }.Start();
+    }
+
+    /// <summary>Dev check without a window: untouched original, trimmed+mixed original and the size-limited export.</summary>
+    void TestExport(string clip, string outDir)
+    {
+        Log.Init(outDir, "test-export.log");
+        Task.Run(async () =>
+        {
+            try
+            {
+                Ffmpeg.Init();
+                Directory.CreateDirectory(outDir);
+                var info = Media.ClipInfo.Probe(clip);
+                Log.Info($"probe: {info.Width}x{info.Height}@{info.Fps:0.##} {info.Duration:0.00}s vbr={info.VideoBitrate} audio=[{string.Join(", ", info.Audio.Select(a => a.Title))}]");
+                var prog = new Progress<double>();
+                var plain = Media.ClipEdit.Load(clip + ".none", info);
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                await Media.Exporter.ExportOriginalAsync(info, plain, Path.Combine(outDir, "original.mp4"), prog, default);
+                Log.Info($"original untouched: {new FileInfo(Path.Combine(outDir, "original.mp4")).Length:N0} bytes, {sw.Elapsed.TotalSeconds:0.0}s");
+                var edit = Media.ClipEdit.Load(clip + ".none", info);
+                edit.In = 1; edit.Out = Math.Max(2, info.Duration - 1);
+                if (edit.Volumes.Length > 0) edit.Volumes[0] = 0.5f;
+                if (edit.Muted.Length > 1) edit.Muted[^1] = true;
+                sw.Restart();
+                await Media.Exporter.ExportOriginalAsync(info, edit, Path.Combine(outDir, "trimmed.mp4"), prog, default);
+                Log.Info($"original trimmed: {new FileInfo(Path.Combine(outDir, "trimmed.mp4")).Length:N0} bytes, {sw.Elapsed.TotalSeconds:0.0}s");
+                sw.Restart();
+                var plan = await Media.Exporter.ExportSmallAsync(info, edit, Settings.SizeLimitMB, Path.Combine(outDir, "small.mp4"), prog, default);
+                Log.Info($"small {plan.Label}: {new FileInfo(Path.Combine(outDir, "small.mp4")).Length:N0} bytes, {sw.Elapsed.TotalSeconds:0.0}s");
+            }
+            catch (Exception ex) { Log.Error("test export", ex); }
+        }).Wait();
+        Shutdown();
+    }
+
+    async Task SmokeAsync(MainWindow win, string png, string? page)
+    {
+        await Task.Delay(3000);
+        var editor = (win.Content as System.Windows.Controls.Grid)?.Children.OfType<System.Windows.Controls.ContentControl>().First().Content as Views.EditorView;
+        editor?.SmokePlay();
+        await Task.Delay(2000);
+        Log.Info($"smoke: {editor?.SmokeState()}");
+        if (page == "settings") { win.HandleArgs(new[] { "--settings-page" }); await Task.Delay(500); }
+        if (page == "library") { win.ShowLibrary(); await Task.Delay(2500); }
+        var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap((int)win.ActualWidth, (int)win.ActualHeight, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+        rtb.Render((System.Windows.Media.Visual)win.Content);
+        var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(rtb));
+        using (var f = File.Create(png)) enc.Save(f);
+        win.Close();
+    }
+
+    void ListenPipe()
+    {
+        while (true)
+        {
+            try
+            {
+                using var s = new NamedPipeServerStream(PipeName, PipeDirection.In);
+                s.WaitForConnection();
+                using var r = new StreamReader(s);
+                var args = r.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+                Dispatcher.BeginInvoke(() => (MainWindow as MainWindow)?.HandleArgs(args, activate: true));
+            }
+            catch (Exception e) { Log.Warn($"pipe: {e.Message}"); Thread.Sleep(500); }
+        }
+    }
+}

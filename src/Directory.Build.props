@@ -6,5 +6,8 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <UseAppHost>false</UseAppHost>
     <LangVersion>latest</LangVersion>
+    <!-- Build output outside the project folders; dev-run.cmd copies it to run\ so a running Clipt never locks a build. -->
+    <OutputPath>$(MSBuildThisFileDirectory)..\build\$(Configuration)\$(MSBuildProjectName)\</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
   </PropertyGroup>
 </Project>

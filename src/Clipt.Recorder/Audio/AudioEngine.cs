@@ -1,3 +1,5 @@
+using Clipt.Core;
+using Clipt.Core.Audio;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using FFmpeg.AutoGen;

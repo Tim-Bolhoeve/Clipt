@@ -1,3 +1,5 @@
+using Clipt.Core;
+using Clipt.Core.Audio;
 using System.Runtime.InteropServices;
 using Vortice.D3DCompiler;
 using Vortice.Direct3D;

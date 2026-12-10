@@ -1,0 +1,115 @@
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
+using Clipt.Views;
+
+namespace Clipt;
+
+/// <summary>Shell: navigation on the left (Clips, Instellingen), page on the right. The editor replaces the page.</summary>
+public sealed class MainWindow : Window
+{
+    readonly ContentControl _host = new();
+    readonly Button _navClips, _navSettings;
+    LibraryView? _library;
+    EditorView? _editor;
+
+    public MainWindow()
+    {
+        Title = "Clipt";
+        Width = 1280; Height = 820; MinWidth = 900; MinHeight = 600;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        Background = (Brush)FindResource("Bg");
+        UseLayoutRounding = true;
+        SourceInitialized += (_, _) => DarkTitleBar(this);
+
+        var nav = new StackPanel { Margin = new Thickness(10, 16, 10, 10) };
+        nav.Children.Add(new TextBlock { Text = "● Clipt", FontSize = 18, FontWeight = FontWeights.Bold, Margin = new Thickness(14, 0, 0, 18), Foreground = (Brush)FindResource("Accent") });
+        _navClips = NavButton("Clips", () => ShowLibrary());
+        _navSettings = NavButton("Instellingen", ShowSettings);
+        nav.Children.Add(_navClips);
+        nav.Children.Add(_navSettings);
+
+        var navBorder = new Border { Width = 190, Background = (Brush)FindResource("Panel"), Child = nav };
+        var grid = new Grid { Background = (Brush)FindResource("Bg") };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        grid.Children.Add(navBorder);
+        Grid.SetColumn(_host, 1);
+        grid.Children.Add(_host);
+        Content = grid;
+        ShowLibrary();
+        Closed += (_, _) => _editor?.Dispose();
+    }
+
+    Button NavButton(string text, Action click)
+    {
+        var b = new Button { Content = text, Style = (Style)FindResource("NavButton") };
+        b.Click += (_, _) => click();
+        return b;
+    }
+
+    void Select(Button active)
+    {
+        foreach (var b in new[] { _navClips, _navSettings })
+            b.Background = b == active ? (Brush)FindResource("Panel2") : Brushes.Transparent;
+    }
+
+    bool LeaveEditor()
+    {
+        if (_editor == null) return true;
+        if (_editor.Busy && MessageBox.Show(this, "Er loopt nog een export. Annuleren?", "Clipt", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            return false;
+        _editor.Dispose();
+        _editor = null;
+        return true;
+    }
+
+    public void ShowLibrary(string? select = null)
+    {
+        if (!LeaveEditor()) return;
+        _library ??= new LibraryView(OpenClip);
+        _library.Refresh();
+        _host.Content = _library;
+        Select(_navClips);
+    }
+
+    void ShowSettings()
+    {
+        if (!LeaveEditor()) return;
+        _host.Content = new SettingsView();
+        Select(_navSettings);
+    }
+
+    public void OpenClip(string path)
+    {
+        if (!LeaveEditor()) return;
+        _editor = new EditorView(path, () => ShowLibrary());
+        _host.Content = _editor;
+        Select(_navClips);
+    }
+
+    public void HandleArgs(string[] args, bool activate = false)
+    {
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (args[i] == "--open" && i + 1 < args.Length && File.Exists(args[i + 1])) OpenClip(args[++i]);
+            else if (args[i] == "--settings-page") ShowSettings();
+        }
+        if (activate)
+        {
+            if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+            Activate();
+        }
+    }
+
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+
+    public static void DarkTitleBar(Window w)
+    {
+        int on = 1;
+        var h = new WindowInteropHelper(w).Handle;
+        if (DwmSetWindowAttribute(h, 20, ref on, 4) != 0) DwmSetWindowAttribute(h, 19, ref on, 4);
+    }
+}

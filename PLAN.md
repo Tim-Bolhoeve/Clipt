@@ -1,6 +1,6 @@
 # Clipt — plan (tijdelijke naam)
 
-Status: **fase 1 (recorder-MVP) gebouwd en door Tim getest** (game + eigen stem ok) — fase 0 afgerond — resultaten in `spikes/SPIKES.md`. Repo: https://github.com/Tim-Bolhoeve/Clipt Opgesteld 2026-12-10, bijgewerkt 2026-12-10 (feedback ronde 1 + 2).
+Status: **fase 2 (venster: bibliotheek, editor, export, instellingen) gebouwd, wacht op test door Tim** — fase 1 (recorder-MVP) getest (game + eigen stem ok) — fase 0 afgerond — resultaten in `spikes/SPIKES.md`. Repo: https://github.com/Tim-Bolhoeve/Clipt Opgesteld 2026-12-10, bijgewerkt 2026-12-10 (feedback ronde 1 + 2).
 Doel: lichte clip-software à la ShadowPlay / SteelSeries Moments voor Windows, voor gebruik tussen vrienden.
 Druk op een hotkey → de afgelopen *x* seconden worden een clip → bewerken in de eigen editor → exporteren als MP4 (origineel of gegarandeerd < 10 MB).
 
@@ -276,6 +276,23 @@ Test Tim (2026-12-10): game in beeld, eigen stem goed hoorbaar, Clipt bleef draa
 
 Nog niet in fase 1 (bewust): x264/QSV-fallback (alleen NVENC/AMF), HDR, instellingen-UI, automatisch opstarten met Windows (komt met de installer), clip in-process remuxen (nu via ffmpeg.exe).
 Clip-lengte: begint op een keyframe, dus 0–1 s langer dan "seconden terug".
+
+## 8c. Stand fase 2 (2026-12-10)
+
+Nieuw project `src/Clipt` (WPF-venster, `Clipt.dll`) + gedeelde bibliotheek `src/Clipt.Core` (instellingen, log, FFmpeg, WASAPI).
+Build-uitvoer staat in `build\`; `dev-run.cmd` bouwt beide, kopieert naar `run\` en start de recorder vanuit daar.
+
+- **Venster** openen: dubbelklik op het tray-icoon, menu "Clipt openen", of klik op de melding na een clip (opent die clip in de editor). Eén venster tegelijk (tweede start geeft de clip door aan het open venster).
+- **Clips**: kaarten met thumbnail, duur, game, datum, grootte; filter per game; rechtsklik = bewerken / tonen in Verkenner / naar prullenbak (met bevestiging). Ververst vanzelf bij nieuwe clips.
+- **Editor**: preview (software-decode, max 720p, audio = klok), tijdlijn met thumbnails + golfvorm per spoor, start/eind-handvatten slepen, scrubben, per spoor aan/uit + volume 0–200 % (rechtsklik = 100 %). Toetsen: spatie, I/O, ←/→ (frame), Shift+←/→ (1 s), Home/End. Bewerkingen bewaard naast de clip in `<clip>.mp4.json` (niet-destructief).
+- **Export origineel**: onbewerkt → kopie zonder hercodering (video + Mix); anders hercoderen met NVENC → AMF → QSV → x264 op de bitrate van de bron, sporen gemixt (volume → amix zonder niveauverlies → limiter).
+- **Export 10 MB** (of ingestelde limiet): x264 2-pass slow, ladder 1080p60 → 720p60 → 720p30 → 540p30 → 480p30 → 360p30 (≥ 0,04 bit/pixel/frame), controle op grootte met max. 6 pogingen; nooit groter dan limiet − 0,05 MB. Editor laat vooraf zien welke stap het wordt, of dat de clip te lang is.
+- Altijd "Opslaan als" (start in laatst gebruikte map, anders `<hoofdmap>\exports`), daarna op klembord (instelbaar) + knop "Map openen".
+- **Instellingen**: alle opties uit sectie 6 met dropdowns en iPhone-schakelaars, sneltoets opnemen door te drukken; wordt direct opgeslagen en de recorder past zich vanzelf aan (opname herstart alleen als dat nodig is).
+- Log venster: `%APPDATA%\Clipt\clipt.log`.
+
+Getest door Claude: exports op een 11 s-testclip (origineel ongewijzigd 0,2 s; getrimd + gemixt via NVENC 2,6 s; 10 MB-versie 1080p60 = 9.886.027 bytes in 3,5 s), venster off-screen geladen/afgespeeld en gerenderd.
+Nog niet getest: echte bediening met muis/toetsen, geluid in de preview, opslaan-dialoog + klembord, openen vanuit de tray, lange clips (60 s+) en de 10 MB-ladder bij lange clips.
 
 ## 9. Risico's / te verifiëren in fase 0
 - ~~Process loopback op Win10 22H2~~ ✅ werkt, en vangt apps ongeacht hun uitvoerapparaat (fase 0).

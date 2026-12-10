@@ -1,20 +1,20 @@
 using System.Diagnostics;
 
-namespace Clipt.Recorder;
+namespace Clipt.Core;
 
-/// <summary>Tiny file logger (%APPDATA%\Clipt\recorder.log), also echoed to the debugger/console.</summary>
+/// <summary>Tiny file logger (%APPDATA%\Clipt\*.log), also echoed to the debugger/console.</summary>
 public static class Log
 {
     static StreamWriter? _w;
     static readonly object Lock = new();
 
-    public static void Init(string folder)
+    public static void Init(string folder, string fileName = "recorder.log")
     {
         Directory.CreateDirectory(folder);
-        var path = Path.Combine(folder, "recorder.log");
+        var path = Path.Combine(folder, fileName);
         try { if (File.Exists(path) && new FileInfo(path).Length > 2_000_000) File.Delete(path); } catch { }
         _w = new StreamWriter(new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite)) { AutoFlush = true };
-        Info($"---- Clipt.Recorder {typeof(Log).Assembly.GetName().Version} started, pid {Environment.ProcessId}");
+        Info($"---- {System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name} {System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version} started, pid {Environment.ProcessId}");
     }
 
     public static void Info(string m) => Write("INFO ", m);

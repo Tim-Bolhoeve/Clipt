@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Clipt.Recorder;
+namespace Clipt.Core;
 
 /// <summary>User settings, stored as JSON in %APPDATA%\Clipt\settings.json. Defaults follow PLAN.md section 6.</summary>
 public sealed class Settings
@@ -25,16 +25,32 @@ public sealed class Settings
     /// <summary>"default", "none" or a WASAPI endpoint id.</summary>
     public string Microphone { get; set; } = "default";
     public bool ClipSound { get; set; } = true;
+    public bool ClipboardAfterExport { get; set; } = true;
+    /// <summary>"original" or "small".</summary>
+    public string DefaultExport { get; set; } = "original";
+    /// <summary>Size limit for the small export in MB (decimal); the file always ends up at or below limit − 0.05 MB.</summary>
+    public int SizeLimitMB { get; set; } = 10;
+    public string LastExportFolder { get; set; } = "";
     /// <summary>Extra process names (without .exe) left out of the desktop track. UI for this comes after v1.</summary>
     public List<string> ExcludedApps { get; set; } = new();
 
     [JsonIgnore] public string ClipsFolder => Path.Combine(MainFolder, "clips");
     [JsonIgnore] public string BufferFolder => Path.Combine(MainFolder, "buffer");
+    [JsonIgnore] public string ExportsFolder => Path.Combine(MainFolder, "exports");
 
     public static string AppDataFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Clipt");
     public static string DefaultPath => Path.Combine(AppDataFolder, "settings.json");
 
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true, ReadCommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
+
+    public Settings Clone() => JsonSerializer.Deserialize<Settings>(JsonSerializer.Serialize(this, Json), Json)!;
+
+    /// <summary>True when a change needs the recorder to restart its capture pipeline.</summary>
+    public bool CaptureDiffers(Settings o) =>
+        MainFolder != o.MainFolder || Monitor != o.Monitor || Height != o.Height || Aspect != o.Aspect || Fps != o.Fps ||
+        BitrateMbps != o.BitrateMbps || Encoder != o.Encoder || SecondsBack != o.SecondsBack || SecondsAfter != o.SecondsAfter ||
+        RecordCursor != o.RecordCursor || RecordDiscord != o.RecordDiscord || Microphone != o.Microphone ||
+        !ExcludedApps.SequenceEqual(o.ExcludedApps);
 
     public static Settings LoadOrCreate(string path)
     {
@@ -49,7 +65,13 @@ public sealed class Settings
             s = new();
         }
         s.Clamp();
-        s.Save(path); // writes new keys with their defaults
+        // Writes new keys with their defaults; only when the text changes, so file watchers don't loop.
+        try
+        {
+            string json = JsonSerializer.Serialize(s, Json);
+            if (!File.Exists(path) || File.ReadAllText(path) != json) { Directory.CreateDirectory(Path.GetDirectoryName(path)!); File.WriteAllText(path, json); }
+        }
+        catch (IOException) { }
         return s;
     }
 
@@ -66,10 +88,12 @@ public sealed class Settings
         SecondsBack = Math.Clamp(SecondsBack, 5, 600);
         SecondsAfter = Math.Clamp(SecondsAfter, 0, 10);
         BitrateMbps = Math.Clamp(BitrateMbps, 0, 150);
+        SizeLimitMB = Math.Clamp(SizeLimitMB, 1, 500);
+        if (DefaultExport != "small") DefaultExport = "original";
     }
 
     /// <summary>Width/height ratio of the output, or null for the monitor's own ratio.</summary>
-    public double? AspectRatio => Aspect.Trim() switch
+    [JsonIgnore] public double? AspectRatio => Aspect.Trim() switch
     {
         "native" => null,
         var a when a.Split(':') is [var w, var h] && double.TryParse(w, out var dw) && double.TryParse(h, out var dh) && dh > 0 => dw / dh,

@@ -1,12 +1,12 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
+using Clipt.Core;
 
-namespace Clipt.Recorder.Audio;
+namespace Clipt.Core.Audio;
 
 // Minimal WASAPI / process-loopback interop (vtable order matters).
 
 [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-internal interface IMMDeviceEnumerator
+public interface IMMDeviceEnumerator
 {
     [PreserveSig] int EnumAudioEndpoints(int dataFlow, int stateMask, out IntPtr devices);
     [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice endpoint);
@@ -14,10 +14,10 @@ internal interface IMMDeviceEnumerator
 }
 
 [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
-internal class MMDeviceEnumeratorCom { }
+public class MMDeviceEnumeratorCom { }
 
 [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-internal interface IMMDevice
+public interface IMMDevice
 {
     [PreserveSig] int Activate(ref Guid iid, int clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object iface);
     [PreserveSig] int OpenPropertyStore(int access, out IntPtr props);
@@ -25,7 +25,7 @@ internal interface IMMDevice
 }
 
 [ComImport, Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-internal interface IAudioClient
+public interface IAudioClient
 {
     [PreserveSig] int Initialize(int shareMode, uint streamFlags, long bufferDuration, long periodicity, IntPtr format, IntPtr sessionGuid);
     [PreserveSig] int GetBufferSize(out uint frames);
@@ -42,7 +42,7 @@ internal interface IAudioClient
 }
 
 [ComImport, Guid("C8ADBD64-E71E-48a0-A4DE-185C395CD317"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-internal interface IAudioCaptureClient
+public interface IAudioCaptureClient
 {
     [PreserveSig] int GetBuffer(out IntPtr data, out uint frames, out uint flags, out ulong devicePosition, out ulong qpcPosition);
     [PreserveSig] int ReleaseBuffer(uint frames);
@@ -50,21 +50,21 @@ internal interface IAudioCaptureClient
 }
 
 [ComImport, Guid("72A22D78-CDE4-431D-B8CC-843A71199B6D"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-internal interface IActivateAudioInterfaceAsyncOperation
+public interface IActivateAudioInterfaceAsyncOperation
 {
     [PreserveSig] int GetActivateResult(out int activateResult, [MarshalAs(UnmanagedType.IUnknown)] out object iface);
 }
 
 [ComImport, Guid("41D949AB-9862-444A-80F6-C261334DA5EB"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-internal interface IActivateAudioInterfaceCompletionHandler
+public interface IActivateAudioInterfaceCompletionHandler
 {
     [PreserveSig] int ActivateCompleted(IActivateAudioInterfaceAsyncOperation op);
 }
 
 [ComImport, Guid("94ea2b94-e9cc-49e0-c0ff-ee64ca8f5b90"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-internal interface IAgileObject { }
+public interface IAgileObject { }
 
-internal sealed class ActivationHandler : IActivateAudioInterfaceCompletionHandler, IAgileObject
+public sealed class ActivationHandler : IActivateAudioInterfaceCompletionHandler, IAgileObject
 {
     public readonly ManualResetEventSlim Done = new();
     public int Hr;
@@ -79,7 +79,7 @@ internal sealed class ActivationHandler : IActivateAudioInterfaceCompletionHandl
     }
 }
 
-internal static partial class Wasapi
+public static partial class Wasapi
 {
     public static Guid IID_IAudioClient = new("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2");
     public static Guid IID_IAudioCaptureClient = new("C8ADBD64-E71E-48a0-A4DE-185C395CD317");
@@ -133,14 +133,14 @@ internal static partial class Wasapi
 
 /// <summary>Captures one WASAPI stream as 48 kHz stereo float into a WAV file and gathers stats.</summary>
 [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-internal interface IMMDeviceCollection
+public interface IMMDeviceCollection
 {
     [PreserveSig] int GetCount(out uint count);
     [PreserveSig] int Item(uint index, out IMMDevice device);
 }
 
 [ComImport, Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-internal interface IPropertyStore
+public interface IPropertyStore
 {
     [PreserveSig] int GetCount(out uint c);
     [PreserveSig] int GetAt(uint i, out PropertyKey key);
@@ -148,10 +148,10 @@ internal interface IPropertyStore
 }
 
 [StructLayout(LayoutKind.Sequential)]
-internal struct PropertyKey { public Guid fmtid; public int pid; }
+public struct PropertyKey { public Guid fmtid; public int pid; }
 
 [ComImport, Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-internal interface IAudioSessionManager2
+public interface IAudioSessionManager2
 {
     [PreserveSig] int GetAudioSessionControl(IntPtr guid, uint flags, out IntPtr ctl);
     [PreserveSig] int GetSimpleAudioVolume(IntPtr guid, uint flags, out IntPtr vol);
@@ -159,14 +159,14 @@ internal interface IAudioSessionManager2
 }
 
 [ComImport, Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-internal interface IAudioSessionEnumerator
+public interface IAudioSessionEnumerator
 {
     [PreserveSig] int GetCount(out int count);
     [PreserveSig] int GetSession(int i, out IAudioSessionControl2 s);
 }
 
 [ComImport, Guid("bfb7ff88-7239-4fc9-8fa2-07c950be9c6d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-internal interface IAudioSessionControl2
+public interface IAudioSessionControl2
 {
     [PreserveSig] int GetState(out int state);
     [PreserveSig] int GetDisplayName(out IntPtr name);

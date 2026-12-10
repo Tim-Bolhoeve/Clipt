@@ -1,3 +1,5 @@
+using Clipt.Core;
+using Clipt.Core.Audio;
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 
@@ -13,7 +15,7 @@ public sealed class TrayWindow : IDisposable
     const int WM_HOTKEY = 0x0312, WM_COMMAND = 0x0111, WM_DESTROY = 0x0002, WM_CLOSE = 0x0010;
     const int WM_LBUTTONUP = 0x0202, WM_RBUTTONUP = 0x0205, WM_LBUTTONDBLCLK = 0x0203;
     const int HOTKEY_CLIP = 1;
-    public const int CMD_CLIP = 100, CMD_OPEN = 101, CMD_SETTINGS = 102, CMD_EXIT = 199;
+    public const int CMD_CLIP = 100, CMD_OPEN = 101, CMD_SETTINGS = 102, CMD_FOLDER = 103, CMD_EXIT = 199;
 
     readonly WndProc _proc;
     readonly IntPtr _hwnd;
@@ -25,6 +27,7 @@ public sealed class TrayWindow : IDisposable
 
     public event Action? HotkeyPressed;
     public event Action<int>? Command;
+    public event Action? BalloonClicked;
 
     public TrayWindow(string tooltip)
     {
@@ -109,6 +112,7 @@ public sealed class TrayWindow : IDisposable
                     int ev = (int)((long)l & 0xFFFF);
                     if (ev == WM_RBUTTONUP || ev == 0x007B /*CONTEXTMENU*/) ShowMenu();
                     else if (ev == WM_LBUTTONDBLCLK || ev == 0x0400 /*NIN_SELECT*/) Command?.Invoke(CMD_OPEN);
+                    else if (ev == 0x0405 /*NIN_BALLOONUSERCLICK*/) BalloonClicked?.Invoke();
                     return IntPtr.Zero;
                 case WM_COMMAND:
                     Command?.Invoke((int)((long)w & 0xFFFF));
@@ -132,9 +136,10 @@ public sealed class TrayWindow : IDisposable
     void ShowMenu()
     {
         var menu = CreatePopupMenu();
+        AppendMenu(menu, 0, CMD_OPEN, "Clipt openen");
         AppendMenu(menu, 0, CMD_CLIP, $"Clip opslaan\t{HotkeyLabel}");
-        AppendMenu(menu, 0, CMD_OPEN, "Clipmap openen");
-        AppendMenu(menu, 0, CMD_SETTINGS, "Instellingen (json) openen");
+        AppendMenu(menu, 0, CMD_FOLDER, "Clipmap openen");
+        AppendMenu(menu, 0, CMD_SETTINGS, "Instellingen");
         AppendMenu(menu, 0x800 /*SEPARATOR*/, 0, null);
         AppendMenu(menu, 0, CMD_EXIT, "Afsluiten");
         GetCursorPos(out var pt);

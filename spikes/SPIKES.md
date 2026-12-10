@@ -75,7 +75,7 @@ Test met een 440 Hz-toon uit een hulpproces (−26 dBFS):
 - Audiosessies op Tims pc: standaard-uitvoer = "Sonar - Gaming", standaard-mic = "Sonar - Microphone"; de eindmix naar de Arctis Nova Pro loopt via `audiodg`.
 
 ### Hotkey (`test-hotkey.cmd`)
-- Uitvoer niet opgeslagen; resultaat nog door Tim te melden.
+- ✅ Alt+Z kwam elke keer binnen, ook in de game; de game deed er zelf niets mee.
 
 ## Nog te testen door Tim (op de pc, met game/Discord)
 

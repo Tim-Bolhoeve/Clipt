@@ -294,6 +294,14 @@ Build-uitvoer staat in `build\`; `dev-run.cmd` bouwt beide, kopieert naar `run\`
 Getest door Claude: exports op een 11 s-testclip (origineel ongewijzigd 0,2 s; getrimd + gemixt via NVENC 2,6 s; 10 MB-versie 1080p60 = 9.886.027 bytes in 3,5 s), venster off-screen geladen/afgespeeld en gerenderd.
 Nog niet getest: echte bediening met muis/toetsen, geluid in de preview, opslaan-dialoog + klembord, openen vanuit de tray, lange clips (60 s+) en de 10 MB-ladder bij lange clips.
 
+Feedback Tim ronde 1 (2026-12-10), verwerkt:
+- Clips verwijderen: prullenbakknop op elke kaart (bij hover), knop "Verwijderen" in de editor, plus rechtsklikmenu. Gaat naar de prullenbak.
+- "Clips weg na Instellingen": oorzaak was een gewijzigde hoofdmap (oude clips bleven in de oude map). Nu vraagt Clipt bij het wijzigen van de hoofdmap of bestaande clips mee moeten verhuizen.
+- Fullscreen browser/mediaspeler → map heet naar de app ("Firefox", "Chrome", "VLC"…) in plaats van de paginatitel.
+- App-icoon (`assets/clipt.ico`, gemaakt met `assets/make_icon.py`): exe's, venster, taakbalk (eigen AppUserModelID) en tray.
+- Tijdlijn/schuifjes haperden: tijdlijn nu in 3 lagen (basis met gecachte golfvormen / trim / afspeelkop), bewerkingen 400 ms na de laatste wijziging opgeslagen.
+- **Besluit:** Clipt omzeilt geen DRM. Beschermde video (Netflix, Prime, Disney+ enz.) wordt zwart opgenomen; dat is Windows/GPU-beveiliging en blijft zo.
+
 ## 9. Risico's / te verifiëren in fase 0
 - ~~Process loopback op Win10 22H2~~ ✅ werkt, en vangt apps ongeacht hun uitvoerapparaat (fase 0).
 - `Alt+Z` vs. NVIDIA-overlay: wie wint als beide actief zijn, en is het conflict betrouwbaar te detecteren?

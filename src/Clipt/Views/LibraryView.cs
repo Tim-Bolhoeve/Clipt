@@ -88,8 +88,18 @@ public sealed class LibraryView : UserControl
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(6), Visibility = Visibility.Collapsed,
         };
         var pic = new Grid { Width = 288, Height = 162, Background = (Brush)FindResource("Panel2"), ClipToBounds = true };
+        var trash = new Button
+        {
+            Content = new TextBlock { Text = "\uE74D", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 14 },
+            Padding = new Thickness(8, 6, 8, 6), Background = new SolidColorBrush(Color.FromArgb(190, 0, 0, 0)), BorderBrush = Brushes.Transparent,
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(6),
+            ToolTip = "Verwijderen", Visibility = Visibility.Collapsed,
+        };
+        trash.Click += (_, e) => { e.Handled = true; if (ConfirmDelete(Window.GetWindow(this)!, f.FullName)) Refresh(); };
+        trash.MouseLeftButtonUp += (_, e) => e.Handled = true;
         pic.Children.Add(img);
         pic.Children.Add(durBox);
+        pic.Children.Add(trash);
 
         var info = new StackPanel { Margin = new Thickness(10, 8, 10, 10) };
         info.Children.Add(new TextBlock { Text = f.Directory!.Name, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
@@ -107,14 +117,14 @@ public sealed class LibraryView : UserControl
             Child = stack, Width = 288, Margin = new Thickness(0, 0, 14, 14), Background = (Brush)FindResource("Panel"),
             CornerRadius = new CornerRadius(8), Cursor = Cursors.Hand, ToolTip = f.Name, ClipToBounds = true,
         };
-        card.MouseLeftButtonUp += (_, _) => _open(f.FullName);
-        card.MouseEnter += (_, _) => card.Background = (Brush)FindResource("Panel2");
-        card.MouseLeave += (_, _) => card.Background = (Brush)FindResource("Panel");
+        card.MouseLeftButtonUp += (_, e) => { if (!e.Handled) _open(f.FullName); };
+        card.MouseEnter += (_, _) => { card.Background = (Brush)FindResource("Panel2"); trash.Visibility = Visibility.Visible; };
+        card.MouseLeave += (_, _) => { card.Background = (Brush)FindResource("Panel"); trash.Visibility = Visibility.Collapsed; };
 
         var menu = new ContextMenu();
         menu.Items.Add(MenuItem("Bewerken", () => _open(f.FullName)));
         menu.Items.Add(MenuItem("Tonen in Verkenner", () => Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{f.FullName}\"") { UseShellExecute = true })));
-        menu.Items.Add(MenuItem("Verwijderen…", () => Delete(f)));
+        menu.Items.Add(MenuItem("Verwijderen…", () => { if (ConfirmDelete(Window.GetWindow(this)!, f.FullName)) Refresh(); }));
         card.ContextMenu = menu;
 
         _ = LoadAsync(f.FullName, img, dur, durBox);
@@ -140,19 +150,24 @@ public sealed class LibraryView : UserControl
         return m;
     }
 
-    void Delete(FileInfo f)
+    /// <summary>Asks, then moves the clip (and its edit file) to the recycle bin. True when it is gone.</summary>
+    public static bool ConfirmDelete(Window owner, string path)
     {
-        if (MessageBox.Show(Window.GetWindow(this)!, $"'{f.Name}' naar de prullenbak verplaatsen?", "Clip verwijderen",
-                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        if (MessageBox.Show(owner, $"'{Path.GetFileName(path)}' naar de prullenbak verplaatsen?", "Clip verwijderen",
+                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return false;
         try
         {
-            Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(f.FullName, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
+            Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(path, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
                 Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
-            try { File.Delete(ClipEdit.PathFor(f.FullName)); } catch { }
-            Log.Info($"deleted {f.FullName}");
+            try { File.Delete(ClipEdit.PathFor(path)); } catch { }
+            Log.Info($"deleted {path}");
+            return true;
         }
-        catch (Exception e) { MessageBox.Show(e.Message, "Clipt", MessageBoxButton.OK, MessageBoxImage.Warning); }
-        Refresh();
+        catch (Exception e)
+        {
+            MessageBox.Show(owner, e.Message, "Clipt", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
+        }
     }
 
     void Watch(string folder)

@@ -39,6 +39,7 @@ public sealed class EditorView : UserControl, IDisposable
     CancellationTokenSource? _exportCts;
     readonly CancellationTokenSource _loadCts = new();
     string? _lastExport;
+    readonly System.Windows.Threading.DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
     bool _disposed;
 
     public bool Busy => _exportCts != null;
@@ -47,6 +48,7 @@ public sealed class EditorView : UserControl, IDisposable
     {
         _path = path;
         _back = back;
+        _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); _edit?.Save(_path); };
         Focusable = true;
 
         // Top bar
@@ -58,8 +60,22 @@ public sealed class EditorView : UserControl, IDisposable
             FontSize = 16, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0),
         };
         var top = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
+        var delete = new Button { Content = "Verwijderen", Padding = new Thickness(10, 5, 10, 5), HorizontalAlignment = HorizontalAlignment.Right };
+        delete.Click += (_, _) =>
+        {
+            if (Busy) return;
+            _player?.Dispose(); // release the file before it goes to the recycle bin
+            _player = null;
+            if (LibraryView.ConfirmDelete(Window.GetWindow(this)!, _path)) _back();
+            else { _loading.Visibility = Visibility.Visible; _loading.Text = "Clip laden…"; SetEnabled(false); _ = LoadAsync(); }
+        };
         top.Children.Add(backBtn);
         top.Children.Add(title);
+        var topBar = new DockPanel { Margin = top.Margin };
+        top.Margin = new Thickness(0);
+        DockPanel.SetDock(delete, Dock.Right);
+        topBar.Children.Add(delete);
+        topBar.Children.Add(top);
 
         _previewHost.Children.Add(_preview);
         _previewHost.Children.Add(_loading);
@@ -96,7 +112,7 @@ public sealed class EditorView : UserControl, IDisposable
 
         var grid = new Grid { Margin = new Thickness(24, 18, 24, 16) };
         for (int i = 0; i < 5; i++) grid.RowDefinitions.Add(new RowDefinition { Height = i == 1 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
-        Add(grid, top, 0); Add(grid, previewBorder, 1); Add(grid, transport, 2); Add(grid, _timeline, 3); Add(grid, bottom, 4);
+        Add(grid, topBar, 0); Add(grid, previewBorder, 1); Add(grid, transport, 2); Add(grid, _timeline, 3); Add(grid, bottom, 4);
         Content = grid;
 
         _timeline.SeekRequested += t => { _player?.Seek(t); _timeline.Position = t; UpdateTime(); };
@@ -143,6 +159,7 @@ public sealed class EditorView : UserControl, IDisposable
             _timeline.Volumes = _player.Volumes;
             _timeline.Muted = _player.Muted;
             _timeline.InvalidateMeasure();
+            _timeline.Redraw();
             _player.Seek(_edit.In);
             _timeline.Position = _edit.In;
 
@@ -153,7 +170,7 @@ public sealed class EditorView : UserControl, IDisposable
             Log.Info($"editor opened {_path} ({info.Width}x{info.Height}@{info.Fps:0.##}, {info.Duration:0.0}s, {tracks.Count} tracks)");
 
             _timeline.Strip = await Thumbnails.StripAsync(_path, info.Duration, Timeline.StripTiles);
-            _timeline.Redraw();
+            if (!_disposed) _timeline.Redraw();
         }
         catch (OperationCanceledException) { }
         catch (Exception e)
@@ -179,8 +196,8 @@ public sealed class EditorView : UserControl, IDisposable
             var pct = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Right };
             void Show() => pct.Text = $"{slider.Value:0}%";
             Show();
-            on.Click += (_, _) => { _player!.Muted[idx] = _edit!.Muted[idx] = on.IsChecked != true; EditChanged(); };
-            slider.ValueChanged += (_, _) => { _player!.Volumes[idx] = _edit!.Volumes[idx] = (float)(slider.Value / 100); Show(); EditChanged(); };
+            on.Click += (_, _) => { _player!.Muted[idx] = _edit!.Muted[idx] = on.IsChecked != true; EditChanged(waves: true); };
+            slider.ValueChanged += (_, _) => { _player!.Volumes[idx] = _edit!.Volumes[idx] = (float)(slider.Value / 100); Show(); EditChanged(waves: true); };
             slider.MouseRightButtonUp += (_, e) => { slider.Value = 100; e.Handled = true; };
             Grid.SetColumn(slider, 1); Grid.SetColumn(pct, 2);
             row.Children.Add(on); row.Children.Add(slider); row.Children.Add(pct);
@@ -196,11 +213,11 @@ public sealed class EditorView : UserControl, IDisposable
     }
 
     /// <summary>Saves the edit (non-destructive sidecar) and refreshes labels/timeline.</summary>
-    void EditChanged(bool save = true)
+    void EditChanged(bool save = true, bool waves = false)
     {
         if (_info == null || _edit == null) return;
-        if (save) _edit.Save(_path);
-        _timeline.Redraw();
+        if (save) { _saveTimer.Stop(); _saveTimer.Start(); } // written shortly after the last change, not on every drag step
+        if (waves) _timeline.Redraw(); else _timeline.RedrawTrim();
         int limit = App.Settings.SizeLimitMB;
         _exportSmall.Content = $"Exporteer {limit} MB";
         var plan = SmallPlan.Make(_info, _edit.Length, limit);
@@ -220,7 +237,7 @@ public sealed class EditorView : UserControl, IDisposable
         _edit.Out = _player.Out = _timeline.Out = _info.Duration;
         for (int i = 0; i < _player.Volumes.Length; i++) { _edit.Volumes[i] = _player.Volumes[i] = 1; _edit.Muted[i] = _player.Muted[i] = false; }
         BuildMixer(_player.Tracks);
-        EditChanged();
+        EditChanged(waves: true);
     }
 
     void TogglePlay()
@@ -255,7 +272,6 @@ public sealed class EditorView : UserControl, IDisposable
         double t = Math.Clamp(_player.Position + dt, 0, _info!.Duration);
         _player.Seek(t);
         _timeline.Position = t;
-        _timeline.Redraw();
         UpdateTime();
     }
 
@@ -282,7 +298,6 @@ public sealed class EditorView : UserControl, IDisposable
     {
         if (_player is not { Playing: true }) return;
         _timeline.Position = _player.Position;
-        _timeline.Redraw();
         UpdateTime();
     }
 
@@ -380,6 +395,7 @@ public sealed class EditorView : UserControl, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        if (_saveTimer.IsEnabled) { _saveTimer.Stop(); _edit?.Save(_path); }
         _loadCts.Cancel();
         _exportCts?.Cancel();
         CompositionTarget.Rendering -= OnFrame;

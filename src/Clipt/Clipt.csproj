@@ -5,9 +5,11 @@
     <RootNamespace>Clipt</RootNamespace>
     <AssemblyName>Clipt</AssemblyName>
     <Version>0.2.0</Version>
+    <ApplicationIcon>..\..\assets\clipt.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <Using Include="System.IO" />
+    <Resource Include="..\..\assets\clipt.ico" Link="clipt.ico" />
     <ProjectReference Include="..\Clipt.Core\Clipt.Core.csproj" />
   </ItemGroup>
 </Project>

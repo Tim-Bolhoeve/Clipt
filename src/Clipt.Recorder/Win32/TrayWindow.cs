@@ -41,7 +41,7 @@ public sealed class TrayWindow : IDisposable
         RegisterClassEx(ref wc);
         _hwnd = CreateWindowEx(0, wc.lpszClassName, "Clipt", 0, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, wc.hInstance, IntPtr.Zero);
         _taskbarCreated = RegisterWindowMessage("TaskbarCreated");
-        _icon = Icons.Create();
+        _icon = Icons.Load();
         AddIcon();
     }
 
@@ -232,6 +232,19 @@ public readonly record struct HotkeyDef(uint Modifiers, uint Key, string Text)
 /// <summary>Builds the tray icon in code (small red "record" dot) so no resources are needed yet.</summary>
 static class Icons
 {
+    /// <summary>The app icon (clipt.ico next to the program) at tray size; the generated red dot if that file is missing.</summary>
+    public static IntPtr Load()
+    {
+        string file = Path.Combine(AppContext.BaseDirectory, "clipt.ico");
+        if (File.Exists(file))
+        {
+            int size = GetSystemMetrics(49 /*SM_CXSMICON*/);
+            var h = LoadImage(IntPtr.Zero, file, 1 /*IMAGE_ICON*/, size, size, 0x10 /*LR_LOADFROMFILE*/);
+            if (h != IntPtr.Zero) return h;
+        }
+        return Create();
+    }
+
     public static IntPtr Create()
     {
         const int S = 32;
@@ -259,6 +272,8 @@ static class Icons
     [DllImport("gdi32.dll")] static extern IntPtr CreateBitmap(int w, int h, uint planes, uint bpp, byte[] bits);
     [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
     [DllImport("user32.dll")] static extern IntPtr CreateIconIndirect(ref ICONINFO i);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadImage(IntPtr hinst, string name, uint type, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
 }
 
 /// <summary>Short, soft two-tone chime (generated, ~0.25 s) played on clip save.</summary>

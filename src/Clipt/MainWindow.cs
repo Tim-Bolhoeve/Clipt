@@ -22,6 +22,7 @@ public sealed class MainWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = (Brush)FindResource("Bg");
         UseLayoutRounding = true;
+        Icon = System.Windows.Media.Imaging.BitmapFrame.Create(new Uri("pack://application:,,,/clipt.ico"));
         SourceInitialized += (_, _) => DarkTitleBar(this);
 
         var nav = new StackPanel { Margin = new Thickness(10, 16, 10, 10) };

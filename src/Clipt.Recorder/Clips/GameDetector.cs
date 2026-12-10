@@ -20,6 +20,13 @@ public static class GameDetector
         "applicationframehost", "textinputhost", "dotnet", "clipt", "clipt.recorder",
     };
 
+    /// <summary>Apps whose window title is a page/file name, not a game: folder = the app's name.</summary>
+    static readonly Dictionary<string, string> Apps = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["firefox"] = "Firefox", ["chrome"] = "Chrome", ["msedge"] = "Edge", ["opera"] = "Opera", ["opera_gx"] = "Opera GX",
+        ["brave"] = "Brave", ["vivaldi"] = "Vivaldi", ["vlc"] = "VLC", ["mpc-hc64"] = "MPC-HC", ["spotify"] = "Spotify", ["discord"] = "Discord",
+    };
+
     public static string CurrentName()
     {
         try
@@ -29,6 +36,7 @@ public static class GameDetector
             GetWindowThreadProcessId(hwnd, out uint pid);
             using var proc = Process.GetProcessById((int)pid);
             if (NotGames.Contains(proc.ProcessName)) return Desktop;
+            if (Apps.TryGetValue(proc.ProcessName, out var app)) return app;
 
             var title = new StringBuilder(256);
             GetWindowText(hwnd, title, title.Capacity);

@@ -19,8 +19,13 @@ public partial class App : Application
         try { Settings.Save(SettingsPath); } catch (Exception e) { Log.Warn($"settings save: {e.Message}"); }
     }
 
+    // Own taskbar identity, so the window groups as "Clipt" and not as dotnet.exe (dev builds run via dotnet exec).
+    [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern int SetCurrentProcessExplicitAppUserModelID(string id);
+
     protected override void OnStartup(StartupEventArgs e)
     {
+        SetCurrentProcessExplicitAppUserModelID("Clipt.App");
         if (e.Args is ["--test-export", var clip, var outDir]) { TestExport(clip, outDir); return; }
         _mutex = new Mutex(true, @"Local\Clipt.UI", out bool first);
         if (!first)
@@ -115,6 +120,7 @@ public partial class App : Application
         Log.Info($"smoke: {editor?.SmokeState()}");
         if (page == "settings") { win.HandleArgs(new[] { "--settings-page" }); await Task.Delay(500); }
         if (page == "library") { win.ShowLibrary(); await Task.Delay(2500); }
+        if (page == "roundtrip") { win.ShowLibrary(); await Task.Delay(1500); win.HandleArgs(new[] { "--settings-page" }); await Task.Delay(500); win.ShowLibrary(); await Task.Delay(2000); }
         var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap((int)win.ActualWidth, (int)win.ActualHeight, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
         rtb.Render((System.Windows.Media.Visual)win.Content);
         var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();

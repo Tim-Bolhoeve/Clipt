@@ -18,7 +18,8 @@ public sealed class Timeline : FrameworkElement
     public double Duration { get; set; } = 1;
     public double In { get; set; }
     public double Out { get; set; } = 1;
-    public double Position { get; set; }
+    public double Position { get => _position; set { if (_position == value) return; _position = value; DrawHead(); } }
+    double _position;
     /// <summary>Thumbnail strip: StripTiles frames side by side in one image.</summary>
     public BitmapSource? Strip
     {
@@ -40,7 +41,8 @@ public sealed class Timeline : FrameworkElement
     public const int StripTiles = 16;
     BitmapSource? _strip;
     readonly List<BitmapSource> _tiles = new();
-    public IReadOnlyList<DecodedTrack> Tracks { get; set; } = Array.Empty<DecodedTrack>();
+    public IReadOnlyList<DecodedTrack> Tracks { get => _tracks; set { _tracks = value; _waveCache.Clear(); } }
+    IReadOnlyList<DecodedTrack> _tracks = Array.Empty<DecodedTrack>();
     public float[] Volumes { get; set; } = Array.Empty<float>();
     public bool[] Muted { get; set; } = Array.Empty<bool>();
 
@@ -69,6 +71,9 @@ public sealed class Timeline : FrameworkElement
 
     public Timeline()
     {
+        AddVisualChild(_base);
+        AddVisualChild(_trim);
+        AddVisualChild(_head);
         Focusable = false;
         Cursor = Cursors.Hand;
     }
@@ -80,11 +85,32 @@ public sealed class Timeline : FrameworkElement
     double X(double t) => Pad + (ActualWidth - 2 * Pad) * Math.Clamp(t / Math.Max(0.001, Duration), 0, 1);
     double T(double x) => Math.Clamp((x - Pad) / Math.Max(1, ActualWidth - 2 * Pad), 0, 1) * Duration;
 
-    public void Redraw() => InvalidateVisual();
+    // Three layers so dragging and playback only redraw what changes:
+    // _base = background, ruler, thumbnails, waveforms (cached per lane); _trim = dimming + handles; _head = playhead.
+    readonly DrawingVisual _base = new(), _trim = new(), _head = new();
+    readonly Dictionary<int, (double inner, float vol, bool muted, StreamGeometry geo)> _waveCache = new();
 
-    protected override void OnRender(DrawingContext dc)
+    protected override int VisualChildrenCount => 3;
+    protected override Visual GetVisualChild(int index) => index switch { 0 => _base, 1 => _trim, _ => _head };
+
+    /// <summary>Redraws everything (size, thumbnails, volumes or tracks changed).</summary>
+    public void Redraw() { DrawBase(); DrawTrim(); DrawHead(); }
+    public void RedrawTrim() => DrawTrim();
+
+    protected override void OnRenderSizeChanged(SizeChangedInfo info)
     {
+        base.OnRenderSizeChanged(info);
+        Redraw();
+    }
+
+    // Transparent hit area so the whole control takes mouse input.
+    protected override void OnRender(DrawingContext dc) => dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, ActualWidth, ActualHeight));
+
+    void DrawBase()
+    {
+        using var dc = _base.RenderOpen();
         double w = ActualWidth, h = ActualHeight;
+        if (w <= 0) return;
         dc.DrawRoundedRectangle(BgBrush, null, new Rect(0, 0, w, h), 6, 6);
         double x0 = X(0), x1 = X(Duration), inner = x1 - x0;
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
@@ -121,37 +147,49 @@ public sealed class Timeline : FrameworkElement
         double y = Ruler + StripH + 4;
         for (int i = 0; i < Tracks.Count; i++)
         {
-            var lane = new Rect(x0, y, Math.Max(1, inner), LaneH);
-            dc.DrawRectangle(LaneBrush, null, lane);
-            var peaks = Tracks[i].Peaks;
+            dc.DrawRectangle(LaneBrush, null, new Rect(x0, y, Math.Max(1, inner), LaneH));
             bool muted = i < Muted.Length && Muted[i];
             float vol = i < Volumes.Length ? Volumes[i] : 1;
-            var brush = muted || vol <= 0 ? WaveMuted : WaveBrush;
-            var geo = new StreamGeometry();
-            using (var g = geo.Open())
-            {
-                double mid = y + LaneH / 2;
-                int cols = (int)inner;
-                for (int c = 0; c < cols; c += 2)
-                {
-                    int a = (int)((long)c * peaks.Length / Math.Max(1, cols)), b = Math.Max(a + 1, (int)((long)(c + 2) * peaks.Length / Math.Max(1, cols)));
-                    float max = 0;
-                    for (int k = a; k < b && k < peaks.Length; k++) max = Math.Max(max, peaks[k]);
-                    double amp = Math.Min(1, max * (muted ? 1 : Math.Max(vol, 0.05))) * (LaneH / 2 - 2);
-                    if (amp < 0.5) amp = 0.5;
-                    g.BeginFigure(new Point(x0 + c, mid - amp), true, true);
-                    g.LineTo(new Point(x0 + c + 1.4, mid - amp), false, false);
-                    g.LineTo(new Point(x0 + c + 1.4, mid + amp), false, false);
-                    g.LineTo(new Point(x0 + c, mid + amp), false, false);
-                }
-            }
-            geo.Freeze();
-            dc.DrawGeometry(brush, null, geo);
+            dc.DrawGeometry(muted || vol <= 0 ? WaveMuted : WaveBrush, null, Wave(i, x0, y, inner, vol, muted));
             var label = new FormattedText(Tracks[i].Title, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, Face, 11, TickBrush, dpi);
             dc.DrawText(label, new Point(x0 + 6, y + 2));
             y += LaneH + 4;
         }
+    }
 
+    StreamGeometry Wave(int i, double x0, double y, double inner, float vol, bool muted)
+    {
+        float v = muted ? 1 : MathF.Round(Math.Max(vol, 0.05f), 2);
+        if (_waveCache.TryGetValue(i, out var c) && c.inner == inner && c.vol == v && c.muted == muted) return c.geo;
+        var peaks = Tracks[i].Peaks;
+        var geo = new StreamGeometry();
+        using (var g = geo.Open())
+        {
+            double mid = y + LaneH / 2;
+            int cols = (int)inner;
+            for (int col = 0; col < cols; col += 2)
+            {
+                int a = (int)((long)col * peaks.Length / Math.Max(1, cols)), b = Math.Max(a + 1, (int)((long)(col + 2) * peaks.Length / Math.Max(1, cols)));
+                float max = 0;
+                for (int k = a; k < b && k < peaks.Length; k++) max = Math.Max(max, peaks[k]);
+                double amp = Math.Max(0.5, Math.Min(1, max * v) * (LaneH / 2 - 2));
+                g.BeginFigure(new Point(x0 + col, mid - amp), true, true);
+                g.LineTo(new Point(x0 + col + 1.4, mid - amp), false, false);
+                g.LineTo(new Point(x0 + col + 1.4, mid + amp), false, false);
+                g.LineTo(new Point(x0 + col, mid + amp), false, false);
+            }
+        }
+        geo.Freeze();
+        _waveCache[i] = (inner, v, muted, geo);
+        return geo;
+    }
+
+    void DrawTrim()
+    {
+        using var dc = _trim.RenderOpen();
+        double h = ActualHeight;
+        if (ActualWidth <= 0) return;
+        double x0 = X(0), x1 = X(Duration);
         // Trimmed-off parts dimmed, selection outlined, handles.
         double xi = X(In), xo = X(Out), top = Ruler, bottom = h - 2;
         if (xi > x0) dc.DrawRectangle(DimBrush, null, new Rect(x0, top, xi - x0, bottom - top));
@@ -160,9 +198,13 @@ public sealed class Timeline : FrameworkElement
         dc.DrawLine(SelPen, new Point(xi, bottom - 1), new Point(xo, bottom - 1));
         dc.DrawRoundedRectangle(AccentBrush, null, new Rect(xi - 5, top, 6, bottom - top), 2, 2);
         dc.DrawRoundedRectangle(AccentBrush, null, new Rect(xo - 1, top, 6, bottom - top), 2, 2);
+    }
 
-        // Playhead.
-        double xp = X(Position);
+    void DrawHead()
+    {
+        using var dc = _head.RenderOpen();
+        if (ActualWidth <= 0) return;
+        double xp = X(Position), bottom = ActualHeight - 2;
         dc.DrawLine(PlayPen, new Point(xp, 4), new Point(xp, bottom));
         var tri = new StreamGeometry();
         using (var g = tri.Open())
@@ -226,6 +268,6 @@ public sealed class Timeline : FrameworkElement
                 SeekRequested?.Invoke(t);
                 break;
         }
-        InvalidateVisual();
+        DrawTrim();
     }
 }

@@ -49,7 +49,12 @@ public sealed class SettingsView : UserControl
         change.Click += (_, _) =>
         {
             var dlg = new OpenFolderDialog { Title = "Hoofdmap voor Clipt", InitialDirectory = Directory.Exists(S.MainFolder) ? S.MainFolder : "" };
-            if (dlg.ShowDialog(Window.GetWindow(this)) == true) { S.MainFolder = dlg.FolderName; folder.Text = S.MainFolder; App.SaveSettings(); }
+            if (dlg.ShowDialog(Window.GetWindow(this)) != true) return;
+            string oldClips = S.ClipsFolder;
+            S.MainFolder = dlg.FolderName;
+            folder.Text = S.MainFolder;
+            App.SaveSettings();
+            _ = OfferMoveAsync(oldClips, S.ClipsFolder);
         };
         var fp = new StackPanel { Orientation = Orientation.Horizontal };
         fp.Children.Add(folder);
@@ -62,6 +67,44 @@ public sealed class SettingsView : UserControl
         Row(null, Switch("Geluidje bij opslaan clip", S.ClipSound, v => S.ClipSound = v));
 
         Content = new ScrollViewer { Content = new Border { Padding = new Thickness(28, 22, 28, 40), Child = _rows }, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    }
+
+    /// <summary>After a main-folder change: offer to move the existing clips (and their edit files) along.</summary>
+    async Task OfferMoveAsync(string from, string to)
+    {
+        if (!Directory.Exists(from) || string.Equals(Path.GetFullPath(from), Path.GetFullPath(to), StringComparison.OrdinalIgnoreCase)) return;
+        var files = Directory.GetFiles(from, "*.mp4", SearchOption.AllDirectories);
+        if (files.Length == 0) return;
+        if (MessageBox.Show(Window.GetWindow(this)!, $"Er staan {files.Length} clip(s) in de oude map:\n{from}\n\nMeeverhuizen naar de nieuwe map?",
+                "Clipt", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        Mouse.OverrideCursor = Cursors.Wait;
+        try
+        {
+            int moved = await Task.Run(() =>
+            {
+                int n = 0;
+                foreach (var f in files)
+                {
+                    string rel = Path.GetRelativePath(from, f);
+                    string dst = Path.Combine(to, rel);
+                    Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
+                    for (int i = 2; File.Exists(dst); i++) dst = Path.Combine(to, Path.ChangeExtension(rel, null) + $" ({i}).mp4");
+                    try
+                    {
+                        File.Move(f, dst);
+                        if (File.Exists(f + ".json")) File.Move(f + ".json", dst + ".json", true);
+                        n++;
+                    }
+                    catch (Exception e) { Log.Warn($"move {f}: {e.Message}"); }
+                }
+                foreach (var d in Directory.GetDirectories(from).OrderByDescending(d => d.Length))
+                    try { if (!Directory.EnumerateFileSystemEntries(d).Any()) Directory.Delete(d); } catch { }
+                return n;
+            });
+            Log.Info($"moved {moved}/{files.Length} clips from {from} to {to}");
+            if (moved < files.Length) MessageBox.Show($"{files.Length - moved} clip(s) konden niet verplaatst worden (in gebruik?).", "Clipt");
+        }
+        finally { Mouse.OverrideCursor = null; }
     }
 
     void Section(string title) => _rows.Children.Add(new TextBlock { Text = title, Style = (Style)FindResource("H2"), Margin = new Thickness(0, 26, 0, 4) });

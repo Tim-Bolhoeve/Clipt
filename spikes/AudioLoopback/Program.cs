@@ -12,6 +12,7 @@ string outDir = Path.GetFullPath(a.TryGetValue("out", out var o) ? o : "out");
 Directory.CreateDirectory(outDir);
 
 Console.WriteLine($"Windows {Environment.OSVersion.Version}");
+if (a.ContainsKey("sessions")) { Sessions.Print(); return; }
 var discordRoots = ProcessTree.Roots("Discord.exe");
 Console.WriteLine($"Discord root process(es): {(discordRoots.Count == 0 ? "none running" : string.Join(", ", discordRoots))}");
 

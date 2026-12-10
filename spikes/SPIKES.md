@@ -58,6 +58,25 @@ Test met een 440 Hz-toon uit een hulpproces (−26 dBFS):
 
 `RegisterHotKey(Alt+Z)` lukt. Bij Tim draait de NVIDIA-overlay niet (alleen `nvcontainer`/`NVDisplay.Container`), dus geen conflict.
 
+## Resultaten tests door Tim (2026-12-10)
+
+### Game (`test-game.cmd`, Topside, 30 s)
+- 1781/1800 frames, 19 te laat; één hapering van 320 ms. Tijdens de test werd gewisseld tussen fullscreen (borderless) en windowed; opname bleef gewoon doorlopen (0× access-lost). De hapering valt vrijwel zeker op zo'n wissel.
+- Game draaide op ~200 fps (5992 nieuwe desktopframes in 30 s); opname bleef 0,34 ms per frame, 0,5 % CPU, 68 MB in Taakbeheer.
+- Beeld van de clip klopt (contactsheet bekeken). Nog niet getest: echte exclusive fullscreen en een game met anti-cheat.
+
+### Discord (`test-discord.cmd`, 15 s in een call)
+- `discord-only` had geluid (≈ −43 dB), `desktop-excl-discord` bevatte géén Discord (correlatie 0,01) → Discord apart opnemen werkt, ook al gaat Discord via SteelSeries Sonar (Chat-kanaal).
+- `all-endpoint-loopback` (standaard-uitvoerapparaat) was digitaal stil terwijl Discord wél klonk → **process loopback vangt apps ongeacht hun uitvoerapparaat** (open vraag uit het plan: beantwoord).
+- ⚠️ **Probleem: je eigen mic zat ook in het desktopspoor** (correlatie 0,95 met het mic-spoor, 1 ms vertraging).
+  Oorzaak (via `AudioLoopback --sessions 1`): **SteelSeries Sonar** pakt de HyperX Quadcast, bewerkt het geluid en *speelt het af* naar het virtuele apparaat "Sonar - Microphone" (zo maakt Sonar een virtuele mic). Voor Windows is dat gewoon een app die geluid afspeelt, dus "alles behalve Discord" neemt het mee. Hetzelfde gebeurt bij NVIDIA Broadcast, Voicemeeter en VB-Cable-opstellingen.
+  Gevolg: met de v1-aanpak (één exclude op Discord) staat bij Sonar-gebruikers hun eigen stem dubbel in elke clip.
+  Oplossing: desktopspoor per app opbouwen (include per proces met een audiosessie), met een ingebouwde lijst "audio-routers" die nooit mee mogen: `SteelSeriesSonar`, `NVIDIA Broadcast`, `voicemeeter*`, `audiodg`, en Discord apart. Dat is de motor van "apps uitsluiten"; alleen de instellingen-UI blijft voor later.
+- Audiosessies op Tims pc: standaard-uitvoer = "Sonar - Gaming", standaard-mic = "Sonar - Microphone"; de eindmix naar de Arctis Nova Pro loopt via `audiodg`.
+
+### Hotkey (`test-hotkey.cmd`)
+- Uitvoer niet opgeslagen; resultaat nog door Tim te melden.
+
 ## Nog te testen door Tim (op de pc, met game/Discord)
 
 | Script | Wat | Waar letten we op |

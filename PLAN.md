@@ -96,7 +96,8 @@ Voordeel: crasht de editor, dan blijft de opname gewoon doorlopen.
 
 - **Discord:** Windows maakt niet per app een kanaal, maar *loopback* van het uitvoerapparaat neemt alles op wat erdoor speelt, dus ook Discord. Wij vangen Discord apart op met **process loopback** (Windows 10 2004+, Tim zit op 22H2) → eigen spoor en eigen slider.
 - Je **eigen stem** zit niet in de Discord-audio (je hoort jezelf niet), die komt van het mic-spoor.
-- **v1 houdt het simpel:** process loopback kan in exclude-modus precies **één** procesboom uitsluiten, en dat is Discord. Twee captures in totaal (desktop-zonder-Discord + Discord), geen gedoe per app.
+- ~~v1 houdt het simpel: één exclude op Discord.~~ **Fase 0 liet zien dat dat niet genoeg is:** audio-routers zoals SteelSeries Sonar, NVIDIA Broadcast en Voicemeeter maken een virtuele mic door je mic *af te spelen* naar een virtueel apparaat; "alles behalve Discord" neemt je eigen stem dan dubbel op (gemeten bij Tim, zie `spikes/SPIKES.md`).
+- **Daarom in v1 al:** desktopspoor per app opbouwen (include-capture per proces met een audiosessie, gemixt), zonder Discord en zonder een ingebouwde lijst audio-routers (`SteelSeriesSonar`, `NVIDIA Broadcast`, `voicemeeter*`, `audiodg`). Alleen de instellingen-UI voor eigen uitsluitingen (3.3) blijft voor later.
 - Clipt's eigen meldingsgeluid: in v1 speelt dat pas ná het eindpunt van de clip (bij "seconden na" > 0 zit het er wél in → geluid dan pas afspelen na het opslaan).
 - **Later (apps uitsluiten, 3.3):** omdat exclude-modus maar één boom aankan, moet het desktop-spoor dan per app worden opgebouwd: voor elke app met een actieve audiosessie (`IAudioSessionManager2`) die níet is uitgesloten een include-capture openen en mixen; nieuwe apps oppikken via `IAudioSessionNotification`.
 - Fallback als process loopback niet werkt: één loopback-spoor van het standaard-uitvoerapparaat (Discord zit dan in de mix → melding in instellingen).
@@ -259,7 +260,7 @@ Later toe te voegen (niet in v1): *Apps uitsluiten* (schuifjes per app + "Custom
 | Na v1 | apps uitsluiten, Discord-webhook-delen | |
 
 ## 9. Risico's / te verifiëren in fase 0
-- Process loopback op Win10 22H2: werkt het, en vangt het Discord ongeacht het uitvoerapparaat?
+- ~~Process loopback op Win10 22H2~~ ✅ werkt, en vangt apps ongeacht hun uitvoerapparaat (fase 0).
 - `Alt+Z` vs. NVIDIA-overlay: wie wint als beide actief zijn, en is het conflict betrouwbaar te detecteren?
 - Echt exclusive-fullscreen games: blijft Desktop Duplication werken bij alt-tab/resolutiewissel?
 - Laptops met twee GPU's (vrienden): capture-GPU ≠ encode-GPU → kopie tussen adapters.

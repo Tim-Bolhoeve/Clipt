@@ -1,6 +1,6 @@
 # Clipt — plan (tijdelijke naam)
 
-Status: **fase 0 (proeven) bezig** — resultaten in `spikes/SPIKES.md`. Repo: https://github.com/Tim-Bolhoeve/Clipt Opgesteld 2026-12-10, bijgewerkt 2026-12-10 (feedback ronde 1 + 2).
+Status: **fase 1 (recorder-MVP) gebouwd, wacht op test door Tim** — fase 0 afgerond — resultaten in `spikes/SPIKES.md`. Repo: https://github.com/Tim-Bolhoeve/Clipt Opgesteld 2026-12-10, bijgewerkt 2026-12-10 (feedback ronde 1 + 2).
 Doel: lichte clip-software à la ShadowPlay / SteelSeries Moments voor Windows, voor gebruik tussen vrienden.
 Druk op een hotkey → de afgelopen *x* seconden worden een clip → bewerken in de eigen editor → exporteren als MP4 (origineel of gegarandeerd < 10 MB).
 
@@ -43,7 +43,7 @@ Druk op een hotkey → de afgelopen *x* seconden worden een clip → bewerken in
 ## 2. Architectuur: twee processen
 
 ```
-Clipt.Recorder.exe   — altijd aan, ~65 MB in Taakbeheer (gemeten, vooral NVIDIA-driver/NVENC), ~0,3% CPU
+Clipt.Recorder.exe   — altijd aan, ~80 MB in Taakbeheer (gemeten fase 1; ~65 MB is NVIDIA-driver/NVENC), ~0,5% CPU
   ├─ tray-icoon + globale hotkeys (RegisterHotKey; muisknoppen via Raw Input)
   ├─ video: DXGI Desktop Duplication → D3D11 VideoProcessor (schalen + BGRA→NV12, op GPU)
   │         → hardware-encoder (NVENC/AMF/QSV, fallback x264)
@@ -258,6 +258,21 @@ Later toe te voegen (niet in v1): *Apps uitsluiten* (schuifjes per app + "Custom
 | 4. Extra's | game-herkenning, seconden na, opruimen | |
 | 5. Distributie v1 | GitHub-repo (openbaar), Velopack-installer + auto-update met popup, release-script, testen bij vrienden op AMD/Intel | vriend installeert zonder hulp én krijgt een testupdate binnen → **v1 klaar** |
 | Na v1 | apps uitsluiten, Discord-webhook-delen | |
+
+## 8b. Stand fase 1 (2026-12-10)
+
+Gebouwd in `src/Clipt.Recorder` (starten: `dev-run.cmd`):
+- Tray-icoon (rode stip) met menu: Clip opslaan, Clipmap openen, Instellingen (json in Kladblok), Afsluiten.
+- `Alt+Z` (instelbaar via `Hotkey` in settings.json); melding als de toets bezet is.
+- Video: Desktop Duplication → GPU-schaling → NVENC (AMF als fallback), 1 s keyframes, muiscursor erin getekend.
+- Audio: Desktop (per app, zonder Discord/Sonar/Broadcast/Voicemeeter/Clipt zelf), Discord (procesboom), Mic (Windows-standaard); elke 2 s opnieuw gescand.
+- Ringbuffer: één doorlopende MPEG-TS-stream, per keyframe een nieuw bestand (1 s) in `<hoofdmap>\buffer`.
+- Clip: segmenten aan elkaar → ffmpeg: video kopie + Mix-spoor (eerst, standaard) + Desktop/Discord/Microfoon apart, in ±0,4 s.
+  Opslag: `<hoofdmap>\clips\<Game|Bureaublad>\<naam> jjjj-mm-dd uu-mm-ss.mp4`. Game = fullscreen-venster op de voorgrond.
+- Geluidje + Windows-melding na opslaan. Log: `%APPDATA%\Clipt\recorder.log`.
+
+Nog niet in fase 1 (bewust): x264/QSV-fallback (alleen NVENC/AMF), HDR, instellingen-UI, automatisch opstarten met Windows (komt met de installer), clip in-process remuxen (nu via ffmpeg.exe).
+Clip-lengte: begint op een keyframe, dus 0–1 s langer dan "seconden terug".
 
 ## 9. Risico's / te verifiëren in fase 0
 - ~~Process loopback op Win10 22H2~~ ✅ werkt, en vangt apps ongeacht hun uitvoerapparaat (fase 0).

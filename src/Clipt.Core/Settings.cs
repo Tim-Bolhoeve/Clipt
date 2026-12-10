@@ -31,6 +31,10 @@ public sealed class Settings
     /// <summary>Size limit for the small export in MB (decimal); the file always ends up at or below limit − 0.05 MB.</summary>
     public int SizeLimitMB { get; set; } = 10;
     public string LastExportFolder { get; set; } = "";
+    /// <summary>Limit for the clips folder in GB (decimal); 0 = no limit. Over it: warning, or cleanup when AutoCleanup.</summary>
+    public int MaxStorageGB { get; set; } = 50;
+    /// <summary>Delete the oldest non-favourite clips when the folder is over MaxStorageGB.</summary>
+    public bool AutoCleanup { get; set; } = false;
     /// <summary>Extra process names (without .exe) left out of the desktop track. UI for this comes after v1.</summary>
     public List<string> ExcludedApps { get; set; } = new();
 
@@ -89,6 +93,7 @@ public sealed class Settings
         SecondsAfter = Math.Clamp(SecondsAfter, 0, 10);
         BitrateMbps = Math.Clamp(BitrateMbps, 0, 150);
         SizeLimitMB = Math.Clamp(SizeLimitMB, 1, 500);
+        MaxStorageGB = Math.Clamp(MaxStorageGB, 0, 100_000);
         if (DefaultExport != "small") DefaultExport = "original";
     }
 

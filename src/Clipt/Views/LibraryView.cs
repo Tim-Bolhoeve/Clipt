@@ -16,6 +16,12 @@ public sealed class LibraryView : UserControl
     readonly WrapPanel _cards = new();
     readonly ComboBox _filter = new() { MinWidth = 200 };
     readonly TextBlock _empty;
+    readonly TextBlock _usage = new() { FontSize = 12, Margin = new Thickness(0, 4, 0, 0) };
+    readonly TextBox _search = new() { Width = 220, Margin = new Thickness(10, 0, 0, 0), VerticalContentAlignment = VerticalAlignment.Center };
+    readonly Dictionary<string, double> _durations = new(StringComparer.OrdinalIgnoreCase);
+    List<FileInfo> _all = new();
+    HashSet<string> _favs = new();
+    const string AllClips = "Alle clips", Favorites = "★ Favorieten";
     readonly DispatcherTimer _debounce;
     FileSystemWatcher? _watcher;
     string _watched = "";
@@ -28,14 +34,26 @@ public sealed class LibraryView : UserControl
         _debounce.Tick += (_, _) => { _debounce.Stop(); Refresh(); };
 
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 14) };
-        var folderBtn = new Button { Content = "Map openen", Margin = new Thickness(10, 0, 0, 0) };
+        var folderBtn = new Button { Content = "Map openen", Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         folderBtn.Click += (_, _) => OpenFolder(App.Settings.ClipsFolder);
+        // Search box with a placeholder.
+        var searchHost = new Grid { VerticalAlignment = VerticalAlignment.Center };
+        var placeholder = new TextBlock { Text = "Zoeken…", Foreground = (Brush)FindResource("Dim"), Margin = new Thickness(18, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+        searchHost.Children.Add(_search);
+        searchHost.Children.Add(placeholder);
+        _search.TextChanged += (_, _) => { placeholder.Visibility = _search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed; ShowCards(); };
         DockPanel.SetDock(folderBtn, Dock.Right);
+        DockPanel.SetDock(searchHost, Dock.Right);
         DockPanel.SetDock(_filter, Dock.Right);
+        _filter.VerticalAlignment = VerticalAlignment.Center;
         header.Children.Add(folderBtn);
+        header.Children.Add(searchHost);
         header.Children.Add(_filter);
-        header.Children.Add(new TextBlock { Text = "Clips", Style = (Style)FindResource("H1"), Margin = new Thickness(0) });
-        _filter.SelectionChanged += (_, _) => { if (!_filling) Refresh(); };
+        var titles = new StackPanel();
+        titles.Children.Add(new TextBlock { Text = "Clips", Style = (Style)FindResource("H1"), Margin = new Thickness(0) });
+        titles.Children.Add(_usage);
+        header.Children.Add(titles);
+        _filter.SelectionChanged += (_, _) => { if (!_filling) ShowCards(); };
 
         _empty = new TextBlock
         {
@@ -53,29 +71,53 @@ public sealed class LibraryView : UserControl
         Content = root;
     }
 
+    /// <summary>Rescans the clips folder.</summary>
     public void Refresh()
     {
         string folder = App.Settings.ClipsFolder;
         Watch(folder);
-        var clips = Directory.Exists(folder)
-            ? new DirectoryInfo(folder).EnumerateFiles("*.mp4", SearchOption.AllDirectories).OrderByDescending(f => f.LastWriteTimeUtc).ToList()
-            : new List<FileInfo>();
+        _all = ClipStorage.Clips(folder);
+        _favs = ClipStorage.LoadFavorites(folder);
 
-        // Filter list: "Alle clips" + every game folder.
+        long total = _all.Sum(f => f.Length);
+        int limit = App.Settings.MaxStorageGB;
+        bool over = limit > 0 && total > limit * 1_000_000_000L;
+        _usage.Text = $"{_all.Count} clip{(_all.Count == 1 ? "" : "s")} · {ClipStorage.FormatBytes(total)}" + (limit > 0 ? $" van {limit} GB" : "") +
+                      (over ? (App.Settings.AutoCleanup ? " — oudste worden opgeruimd" : " — boven de limiet, ruim op") : "");
+        _usage.Foreground = over ? (Brush)FindResource("Accent") : (Brush)FindResource("Dim");
+
+        // Filter list: all, favourites, then every game folder.
         string? current = _filter.SelectedItem as string;
-        var games = clips.Select(c => c.Directory!.Name).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(g => g).ToList();
+        var games = _all.Select(c => c.Directory!.Name).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(g => g).ToList();
         _filling = true;
         _filter.Items.Clear();
-        _filter.Items.Add("Alle clips");
+        _filter.Items.Add(AllClips);
+        _filter.Items.Add(Favorites);
         foreach (var g in games) _filter.Items.Add(g);
-        _filter.SelectedItem = current != null && _filter.Items.Contains(current) ? current : "Alle clips";
+        _filter.SelectedItem = current != null && _filter.Items.Contains(current) ? current : AllClips;
         _filling = false;
-        string sel = (string)_filter.SelectedItem;
-        if (sel != "Alle clips") clips = clips.Where(c => string.Equals(c.Directory!.Name, sel, StringComparison.OrdinalIgnoreCase)).ToList();
+        ShowCards();
+    }
+
+    bool IsFav(FileInfo f) => ClipStorage.IsFavorite(_favs, App.Settings.ClipsFolder, f.FullName);
+
+    /// <summary>Rebuilds the cards from the last scan with the current filter and search text.</summary>
+    void ShowCards()
+    {
+        string sel = _filter.SelectedItem as string ?? AllClips;
+        IEnumerable<FileInfo> list = _all;
+        if (sel == Favorites) list = list.Where(IsFav);
+        else if (sel != AllClips) list = list.Where(c => string.Equals(c.Directory!.Name, sel, StringComparison.OrdinalIgnoreCase));
+        foreach (var word in _search.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            list = list.Where(c => Path.GetRelativePath(App.Settings.ClipsFolder, c.FullName).Contains(word, StringComparison.OrdinalIgnoreCase));
+        var shown = list.ToList();
 
         _cards.Children.Clear();
-        foreach (var c in clips) _cards.Children.Add(Card(c));
-        _empty.Visibility = clips.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var c in shown) _cards.Children.Add(Card(c));
+        _empty.Text = _all.Count == 0
+            ? $"Nog geen clips. Druk op {App.Settings.Hotkey} tijdens het gamen om de laatste {App.Settings.SecondsBack} seconden op te slaan."
+            : "Geen clips gevonden met dit filter.";
+        _empty.Visibility = shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     FrameworkElement Card(FileInfo f)
@@ -97,9 +139,27 @@ public sealed class LibraryView : UserControl
         };
         trash.Click += (_, e) => { e.Handled = true; if (ConfirmDelete(Window.GetWindow(this)!, f.FullName)) Refresh(); };
         trash.MouseLeftButtonUp += (_, e) => e.Handled = true;
+        bool fav = IsFav(f);
+        var starText = new TextBlock { Text = fav ? "\uE735" : "\uE734", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 14,
+            Foreground = fav ? new SolidColorBrush(Color.FromRgb(0xFF, 0xD3, 0x5C)) : Brushes.White };
+        var star = new Button
+        {
+            Content = starText, Padding = new Thickness(8, 6, 8, 6), Background = new SolidColorBrush(Color.FromArgb(190, 0, 0, 0)), BorderBrush = Brushes.Transparent,
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(6),
+            ToolTip = fav ? "Favoriet (wordt nooit automatisch opgeruimd)" : "Favoriet maken", Visibility = fav ? Visibility.Visible : Visibility.Collapsed,
+        };
+        star.Click += (_, e) =>
+        {
+            e.Handled = true;
+            ClipStorage.SetFavorite(App.Settings.ClipsFolder, f.FullName, !IsFav(f));
+            _favs = ClipStorage.LoadFavorites(App.Settings.ClipsFolder);
+            ShowCards();
+        };
+        star.MouseLeftButtonUp += (_, e) => e.Handled = true;
         pic.Children.Add(img);
         pic.Children.Add(durBox);
         pic.Children.Add(trash);
+        pic.Children.Add(star);
 
         var info = new StackPanel { Margin = new Thickness(10, 8, 10, 10) };
         info.Children.Add(new TextBlock { Text = f.Directory!.Name, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
@@ -118,8 +178,13 @@ public sealed class LibraryView : UserControl
             CornerRadius = new CornerRadius(8), Cursor = Cursors.Hand, ToolTip = f.Name, ClipToBounds = true,
         };
         card.MouseLeftButtonUp += (_, e) => { if (!e.Handled) _open(f.FullName); };
-        card.MouseEnter += (_, _) => { card.Background = (Brush)FindResource("Panel2"); trash.Visibility = Visibility.Visible; };
-        card.MouseLeave += (_, _) => { card.Background = (Brush)FindResource("Panel"); trash.Visibility = Visibility.Collapsed; };
+        card.MouseEnter += (_, _) => { card.Background = (Brush)FindResource("Panel2"); trash.Visibility = star.Visibility = Visibility.Visible; };
+        card.MouseLeave += (_, _) =>
+        {
+            card.Background = (Brush)FindResource("Panel");
+            trash.Visibility = Visibility.Collapsed;
+            if (!fav) star.Visibility = Visibility.Collapsed;
+        };
 
         var menu = new ContextMenu();
         menu.Items.Add(MenuItem("Bewerken", () => _open(f.FullName)));
@@ -127,16 +192,16 @@ public sealed class LibraryView : UserControl
         menu.Items.Add(MenuItem("Verwijderen…", () => { if (ConfirmDelete(Window.GetWindow(this)!, f.FullName)) Refresh(); }));
         card.ContextMenu = menu;
 
-        _ = LoadAsync(f.FullName, img, dur, durBox);
+        _ = LoadAsync(f.FullName, img, dur, durBox, _durations);
         return card;
     }
 
-    static async Task LoadAsync(string path, Image img, TextBlock dur, Border durBox)
+    static async Task LoadAsync(string path, Image img, TextBlock dur, Border durBox, Dictionary<string, double> cache)
     {
         img.Source = await Thumbnails.PosterAsync(path);
         try
         {
-            var d = await Task.Run(() => ClipInfo.Probe(path).Duration);
+            if (!cache.TryGetValue(path, out var d)) cache[path] = d = await Task.Run(() => ClipInfo.Probe(path).Duration);
             dur.Text = TimeSpan.FromSeconds(d).ToString(d >= 3600 ? @"h\:mm\:ss" : @"m\:ss");
             durBox.Visibility = Visibility.Visible;
         }
@@ -160,6 +225,8 @@ public sealed class LibraryView : UserControl
             Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(path, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
                 Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
             try { File.Delete(ClipEdit.PathFor(path)); } catch { }
+            string clips = App.Settings.ClipsFolder;
+            if (Path.GetFullPath(path).StartsWith(Path.GetFullPath(clips), StringComparison.OrdinalIgnoreCase)) ClipStorage.SetFavorite(clips, path, false);
             Log.Info($"deleted {path}");
             return true;
         }

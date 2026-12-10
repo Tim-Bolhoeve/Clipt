@@ -66,6 +66,25 @@ public sealed class SettingsView : UserControl
         Row(null, Switch("Na export op klembord zetten", S.ClipboardAfterExport, v => S.ClipboardAfterExport = v));
         Row(null, Switch("Geluidje bij opslaan clip", S.ClipSound, v => S.ClipSound = v));
 
+        Section("OPSLAG");
+        long used = ClipStorage.TotalBytes(S.ClipsFolder);
+        Row("Max. opslag clips", Choice(new[] { ("Onbeperkt", 0) }.Concat(new[] { 10, 25, 50, 100, 200, 500 }.Select(n => ($"{n} GB", n))), S.MaxStorageGB, v => S.MaxStorageGB = v),
+            $"Nu in gebruik: {ClipStorage.FormatBytes(used)}. Daarboven krijg je een melding.");
+        var auto = new CheckBox { Content = "Oudste clips automatisch verwijderen boven de limiet (favorieten ★ blijven altijd)", IsChecked = S.AutoCleanup, Style = (Style)FindResource("Switch"), Margin = new Thickness(0, 4, 0, 4) };
+        auto.Click += (_, _) =>
+        {
+            if (auto.IsChecked == true && MessageBox.Show(Window.GetWindow(this)!,
+                    "Clips boven de limiet worden dan definitief verwijderd (niet naar de prullenbak), de oudste eerst.\nGeef clips die je wilt houden een ster ★.\n\nAanzetten?",
+                    "Automatisch opruimen", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            {
+                auto.IsChecked = false;
+                return;
+            }
+            S.AutoCleanup = auto.IsChecked == true;
+            App.SaveSettings();
+        };
+        Row(null, auto);
+
         Content = new ScrollViewer { Content = new Border { Padding = new Thickness(28, 22, 28, 40), Child = _rows }, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     }
 
@@ -97,7 +116,11 @@ public sealed class SettingsView : UserControl
                     }
                     catch (Exception e) { Log.Warn($"move {f}: {e.Message}"); }
                 }
-                foreach (var d in Directory.GetDirectories(from).OrderByDescending(d => d.Length))
+                // Favourites go along (paths in it are relative to the clips folder).
+                string favFrom = Path.Combine(from, ".clipt", "favorites.json"), favTo = Path.Combine(to, ".clipt", "favorites.json");
+                if (File.Exists(favFrom) && !File.Exists(favTo))
+                    try { Directory.CreateDirectory(Path.GetDirectoryName(favTo)!); File.Move(favFrom, favTo); } catch (Exception e) { Log.Warn($"move favorites: {e.Message}"); }
+                foreach (var d in Directory.GetDirectories(from, "*", SearchOption.AllDirectories).OrderByDescending(d => d.Length))
                     try { if (!Directory.EnumerateFileSystemEntries(d).Any()) Directory.Delete(d); } catch { }
                 return n;
             });

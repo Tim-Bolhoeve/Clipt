@@ -27,6 +27,7 @@ public partial class App : Application
     {
         SetCurrentProcessExplicitAppUserModelID("Clipt.App");
         if (e.Args is ["--test-export", var clip, var outDir]) { TestExport(clip, outDir); return; }
+        if (e.Args is ["--test-cleanup", var dir]) { TestCleanup(dir); return; }
         _mutex = new Mutex(true, @"Local\Clipt.UI", out bool first);
         if (!first)
         {
@@ -141,6 +142,28 @@ public partial class App : Application
         enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(rtb));
         using (var f = File.Create(png)) enc.Save(f);
         win.Close();
+    }
+
+    /// <summary>Dev check on a scratch folder: 6 fake clips of 1 MB (one favourite), limit 3.5 MB → oldest non-favourites go.</summary>
+    void TestCleanup(string dir)
+    {
+        Log.Init(dir, "test-cleanup.log");
+        var clips = Path.Combine(dir, "clips");
+        Directory.CreateDirectory(Path.Combine(clips, "GameA"));
+        Directory.CreateDirectory(Path.Combine(clips, "GameB"));
+        var t = DateTime.Now.AddHours(-10);
+        for (int i = 0; i < 6; i++)
+        {
+            string f = Path.Combine(clips, i % 2 == 0 ? "GameA" : "GameB", $"clip{i}.mp4");
+            File.WriteAllBytes(f, new byte[1_000_000]);
+            File.SetLastWriteTime(f, t.AddHours(i)); // clip0 oldest, clip5 newest
+        }
+        ClipStorage.SetFavorite(clips, Path.Combine(clips, "GameB", "clip1.mp4"), true);
+        var warn = ClipStorage.Enforce(clips, 3_500_000L, autoDelete: false);
+        Log.Info($"no auto: {warn.Bytes:N0} bytes, deleted {warn.Deleted}");
+        var res = ClipStorage.Enforce(clips, 3_500_000L, autoDelete: true);
+        Log.Info($"auto: {res.Bytes:N0} bytes, deleted {res.Deleted}; left: {string.Join(", ", ClipStorage.Clips(clips).Select(c => c.Name).Order())}");
+        Shutdown();
     }
 
     void ListenPipe()

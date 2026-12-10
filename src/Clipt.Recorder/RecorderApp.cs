@@ -166,8 +166,33 @@ public sealed unsafe class RecorderApp : IDisposable
                 _lastClip = path;
                 if (_settings.ClipSound) ClipSound.Play();
                 _tray.Notify("Clip opgeslagen", Path.GetFileName(path) + "\nKlik om te bewerken.");
+                CheckStorage();
             }),
             err => _tray.Invoke(() => _tray.Notify("Clip mislukt", err, error: true)));
+    }
+
+    DateTime _lastStorageWarning = DateTime.MinValue;
+
+    /// <summary>After a clip: keep the clips folder under the limit (auto cleanup), or warn once a day when it is over.</summary>
+    void CheckStorage()
+    {
+        var s = _settings;
+        if (s.MaxStorageGB <= 0) return;
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            try
+            {
+                var (bytes, deleted) = ClipStorage.Enforce(s.ClipsFolder, s.MaxStorageGB, s.AutoCleanup);
+                if (deleted > 0) Log.Info($"cleanup: {deleted} old clip(s) deleted, now {ClipStorage.FormatBytes(bytes)}");
+                else if (bytes > s.MaxStorageGB * 1_000_000_000L && DateTime.Now - _lastStorageWarning > TimeSpan.FromDays(1))
+                {
+                    _lastStorageWarning = DateTime.Now;
+                    _tray.Invoke(() => _tray.Notify("Clipt: map bijna vol",
+                        $"Je clips nemen {ClipStorage.FormatBytes(bytes)} in (limiet {s.MaxStorageGB} GB). Ruim op, of zet automatisch opruimen aan in Instellingen."));
+                }
+            }
+            catch (Exception e) { Log.Warn($"storage check: {e.Message}"); }
+        });
     }
 
     void OnCommand(int id)

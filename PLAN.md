@@ -1,6 +1,6 @@
 # Clipt — plan (tijdelijke naam)
 
-Status: **fase 1 (recorder-MVP) gebouwd, wacht op test door Tim** — fase 0 afgerond — resultaten in `spikes/SPIKES.md`. Repo: https://github.com/Tim-Bolhoeve/Clipt Opgesteld 2026-12-10, bijgewerkt 2026-12-10 (feedback ronde 1 + 2).
+Status: **fase 1 (recorder-MVP) gebouwd en door Tim getest** (game + eigen stem ok) — fase 0 afgerond — resultaten in `spikes/SPIKES.md`. Repo: https://github.com/Tim-Bolhoeve/Clipt Opgesteld 2026-12-10, bijgewerkt 2026-12-10 (feedback ronde 1 + 2).
 Doel: lichte clip-software à la ShadowPlay / SteelSeries Moments voor Windows, voor gebruik tussen vrienden.
 Druk op een hotkey → de afgelopen *x* seconden worden een clip → bewerken in de eigen editor → exporteren als MP4 (origineel of gegarandeerd < 10 MB).
 
@@ -270,6 +270,9 @@ Gebouwd in `src/Clipt.Recorder` (starten: `dev-run.cmd`):
 - Clip: segmenten aan elkaar → ffmpeg: video kopie + Mix-spoor (eerst, standaard) + Desktop/Discord/Microfoon apart, in ±0,4 s.
   Opslag: `<hoofdmap>\clips\<Game|Bureaublad>\<naam> jjjj-mm-dd uu-mm-ss.mp4`. Game = fullscreen-venster op de voorgrond.
 - Geluidje + Windows-melding na opslaan. Log: `%APPDATA%\Clipt\recorder.log`.
+
+Test Tim (2026-12-10): game in beeld, eigen stem goed hoorbaar, Clipt bleef draaien (tray-icoon zat in het ^-overloopvak).
+**Besluit:** games in vensterstand worden níet bijgesneden; Clipt neemt altijd het hele scherm op (zoals ShadowPlay).
 
 Nog niet in fase 1 (bewust): x264/QSV-fallback (alleen NVENC/AMF), HDR, instellingen-UI, automatisch opstarten met Windows (komt met de installer), clip in-process remuxen (nu via ffmpeg.exe).
 Clip-lengte: begint op een keyframe, dus 0–1 s langer dan "seconden terug".

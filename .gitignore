@@ -8,3 +8,6 @@ out/
 *.wav
 build/
 run/
+publish/
+releases/
+releases-test/

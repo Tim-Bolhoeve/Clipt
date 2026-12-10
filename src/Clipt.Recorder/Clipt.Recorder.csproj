@@ -3,7 +3,6 @@
     <OutputType>WinExe</OutputType>
     <RootNamespace>Clipt.Recorder</RootNamespace>
     <AssemblyName>Clipt.Recorder</AssemblyName>
-    <Version>0.1.0</Version>
     <ServerGarbageCollection>false</ServerGarbageCollection>
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <TieredPGO>true</TieredPGO>

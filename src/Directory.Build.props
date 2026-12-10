@@ -6,6 +6,8 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <UseAppHost>false</UseAppHost>
     <LangVersion>latest</LangVersion>
+    <!-- One version for the whole app; release.ps1 overrides it with -p:Version=x.y.z. -->
+    <Version>0.5.0</Version>
     <!-- Build output outside the project folders; dev-run.cmd copies it to run\ so a running Clipt never locks a build. -->
     <OutputPath>$(MSBuildThisFileDirectory)..\build\$(Configuration)\$(MSBuildProjectName)\</OutputPath>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>

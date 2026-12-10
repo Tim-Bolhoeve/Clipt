@@ -62,6 +62,14 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Length == 1 && e.Args[0] == "--update")
+        {
+            // Started by the recorder only to offer an update: no main window, just the popup.
+            _ = ShowUpdateAsync(manual: false, shutdownIfNone: true);
+            new Thread(ListenPipe) { IsBackground = true, Name = "ui-pipe" }.Start();
+            return;
+        }
+
         var win = new MainWindow();
         MainWindow = win;
         if (e.Args is ["--smoke", var smokeClip, var png, ..])
@@ -164,6 +172,25 @@ public partial class App : Application
         var res = ClipStorage.Enforce(clips, 3_500_000L, autoDelete: true);
         Log.Info($"auto: {res.Bytes:N0} bytes, deleted {res.Deleted}; left: {string.Join(", ", ClipStorage.Clips(clips).Select(c => c.Name).Order())}");
         Shutdown();
+    }
+
+    /// <summary>Checks GitHub and shows the update popup (owned by the main window when that is open).</summary>
+    public static async Task ShowUpdateAsync(bool manual, bool shutdownIfNone = false)
+    {
+        var info = await AppUpdate.CheckAsync();
+        var app = (App)Current;
+        if (info == null)
+        {
+            if (manual) MessageBox.Show(app.MainWindow!, $"Je hebt de nieuwste versie ({AppUpdate.Version}).", "Clipt", MessageBoxButton.OK, MessageBoxImage.Information);
+            if (shutdownIfNone && app.MainWindow == null) app.Shutdown();
+            return;
+        }
+        if (app.Windows.OfType<Views.UpdateWindow>().FirstOrDefault() is { } open) { open.Activate(); return; }
+        var w = new Views.UpdateWindow(info, () => (app.MainWindow as MainWindow)?.ExportBusy == true);
+        if (app.MainWindow is MainWindow main && main.IsVisible) w.Owner = main;
+        else app.MainWindow = w;
+        w.Show();
+        w.Activate();
     }
 
     void ListenPipe()

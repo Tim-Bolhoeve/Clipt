@@ -25,6 +25,15 @@ public sealed unsafe class RecorderApp : IDisposable
 
     /// <summary>Test hook: --test-clip N saves a clip after N seconds and exits.</summary>
     public int TestClipAfterSeconds { get; init; }
+    /// <summary>First start after installing (Velopack): open the window once.</summary>
+    public bool FirstRun { get; init; }
+    /// <summary>Started by hand (shortcut) rather than at Windows logon: show the window (installed builds).</summary>
+    public bool OpenWindow { get; init; }
+    /// <summary>Set when Velopack restarted us after an update: the new version.</summary>
+    public string? UpdatedTo { get; init; }
+
+    volatile bool _closing;
+    string? _offeredUpdate;
 
     public RecorderApp(Settings settings, string settingsPath)
     {
@@ -55,6 +64,15 @@ public sealed unsafe class RecorderApp : IDisposable
         }
         RegisterHotkey();
 
+        if (AppUpdate.IsInstalled)
+        {
+            AppUpdate.SetAutostart(_settings.StartWithWindows);
+            if (UpdatedTo != null) _tray.Notify("Clipt bijgewerkt", $"Je hebt nu versie {UpdatedTo}.");
+            if (FirstRun || OpenWindow) OpenUi(null);
+            new Thread(UpdateLoop) { IsBackground = true, Name = "update-check" }.Start();
+        }
+        new Thread(WaitForQuitSignal) { IsBackground = true, Name = "quit-signal" }.Start();
+
         if (TestClipAfterSeconds > 0)
             new Thread(() =>
             {
@@ -67,7 +85,45 @@ public sealed unsafe class RecorderApp : IDisposable
             }) { IsBackground = true }.Start();
 
         _tray.Run();
+        _closing = true;
         return 0;
+    }
+
+    /// <summary>The window asks us to quit (named event) right before it applies an update.</summary>
+    void WaitForQuitSignal()
+    {
+        try
+        {
+            using var ev = new EventWaitHandle(false, EventResetMode.AutoReset, AppUpdate.QuitEventName);
+            ev.WaitOne();
+            Log.Info("quit requested (update)");
+            _tray.Invoke(_tray.Close);
+        }
+        catch (Exception e) { Log.Warn($"quit signal: {e.Message}"); }
+    }
+
+    /// <summary>
+    /// Shortly after start and then daily: is there a newer release? Then wait until no fullscreen game/app
+    /// and no clip being saved, and open the update popup in the window process (once per version per session).
+    /// </summary>
+    void UpdateLoop()
+    {
+        Thread.Sleep(TimeSpan.FromSeconds(20));
+        while (!_closing)
+        {
+            var info = AppUpdate.CheckAsync().GetAwaiter().GetResult();
+            string? v = info?.TargetFullRelease.Version.ToString();
+            if (v != null && v != _offeredUpdate)
+            {
+                Log.Info($"update available: {v}");
+                while (!_closing && (AppUpdate.UserBusy() || GameDetector.CurrentName() != GameDetector.Desktop || _saver?.Busy == true))
+                    Thread.Sleep(TimeSpan.FromSeconds(30));
+                if (_closing) return;
+                _offeredUpdate = v;
+                _tray.Invoke(() => OpenUi(null, "--update"));
+            }
+            for (int i = 0; i < 24 * 60 && !_closing; i++) Thread.Sleep(TimeSpan.FromMinutes(1));
+        }
     }
 
     void RegisterHotkey()
@@ -142,6 +198,7 @@ public sealed unsafe class RecorderApp : IDisposable
         var prev = _settings;
         _settings = next;
         if (next.Hotkey != prev.Hotkey) RegisterHotkey();
+        if (next.StartWithWindows != prev.StartWithWindows && AppUpdate.IsInstalled) AppUpdate.SetAutostart(next.StartWithWindows);
         if (next.CaptureDiffers(prev) || _video == null)
         {
             Log.Info("settings changed, restarting capture");
@@ -211,7 +268,9 @@ public sealed unsafe class RecorderApp : IDisposable
     }
 
     /// <summary>Starts the Clipt window (Clipt.exe next to us, or `dotnet exec Clipt.dll` for dev builds).</summary>
-    void OpenUi(string? clip, string? extra = null)
+    void OpenUi(string? clip, string? extra = null) => StartUi(clip, extra, msg => _tray.Notify("Clipt", msg, error: true));
+
+    public static void StartUi(string? clip, string? extra, Action<string>? error = null)
     {
         try
         {
@@ -221,7 +280,7 @@ public sealed unsafe class RecorderApp : IDisposable
             ProcessStartInfo psi;
             if (File.Exists(exe)) psi = new ProcessStartInfo(exe, args);
             else if (File.Exists(dll)) psi = new ProcessStartInfo(Environment.ProcessPath!, $"exec \"{dll}\" {args}");
-            else { _tray.Notify("Clipt", "Het Clipt-venster is niet gevonden.", error: true); return; }
+            else { error?.Invoke("Het Clipt-venster is niet gevonden."); return; }
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
             Process.Start(psi);

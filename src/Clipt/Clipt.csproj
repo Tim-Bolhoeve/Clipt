@@ -4,7 +4,6 @@
     <UseWPF>true</UseWPF>
     <RootNamespace>Clipt</RootNamespace>
     <AssemblyName>Clipt</AssemblyName>
-    <Version>0.2.0</Version>
     <ApplicationIcon>..\..\assets\clipt.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>

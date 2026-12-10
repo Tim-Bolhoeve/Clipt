@@ -35,6 +35,8 @@ public sealed class Settings
     public int MaxStorageGB { get; set; } = 50;
     /// <summary>Delete the oldest non-favourite clips when the folder is over MaxStorageGB.</summary>
     public bool AutoCleanup { get; set; } = false;
+    /// <summary>Start the recorder when Windows starts (installed builds only).</summary>
+    public bool StartWithWindows { get; set; } = true;
     /// <summary>Extra process names (without .exe) left out of the desktop track. UI for this comes after v1.</summary>
     public List<string> ExcludedApps { get; set; } = new();
 

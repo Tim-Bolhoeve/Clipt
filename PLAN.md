@@ -1,6 +1,6 @@
 # Clipt — plan (tijdelijke naam)
 
-Status: **fase 4 (opruimen, favorieten, zoeken) gebouwd, wacht op test door Tim** — fase 3 (editor compleet) en fase 2 (venster) gebouwd — fase 1 (recorder-MVP) getest (game + eigen stem ok) — fase 0 afgerond — resultaten in `spikes/SPIKES.md`. Repo: https://github.com/Tim-Bolhoeve/Clipt Opgesteld 2026-12-10, bijgewerkt 2026-12-10 (feedback ronde 1 + 2).
+Status: **fase 5 (installer + auto-update) gebouwd tot vlak vóór de eerste release; Tim test vanaf de release** — fases 2–4 gebouwd — fase 1 (recorder-MVP) getest (game + eigen stem ok) — fase 0 afgerond — resultaten in `spikes/SPIKES.md`. Repo: https://github.com/Tim-Bolhoeve/Clipt Opgesteld 2026-12-10, bijgewerkt 2026-12-10 (feedback ronde 1 + 2).
 Doel: lichte clip-software à la ShadowPlay / SteelSeries Moments voor Windows, voor gebruik tussen vrienden.
 Druk op een hotkey → de afgelopen *x* seconden worden een clip → bewerken in de eigen editor → exporteren als MP4 (origineel of gegarandeerd < 10 MB).
 
@@ -256,7 +256,7 @@ Later toe te voegen (niet in v1): *Apps uitsluiten* (schuifjes per app + "Custom
 | 2. UI basis | instellingenscherm (incl. hotkey-veld met conflict-check), bibliotheek, editor met preview + trim + audio-sliders, export origineel + 10 MB met opslaan-dialoog + klembord | complete flow werkt |
 | 3. Editor compleet | cut, crop + presets, undo/redo, sneltoetsen, live 10 MB-indicator | gebouwd 2026-12-10 (zie 8d) |
 | 4. Extra's | game-herkenning, seconden na, opruimen | gebouwd 2026-12-10 (zie 8e) |
-| 5. Distributie v1 | GitHub-repo (openbaar), Velopack-installer + auto-update met popup, release-script, testen bij vrienden op AMD/Intel | vriend installeert zonder hulp én krijgt een testupdate binnen → **v1 klaar** |
+| 5. Distributie v1 | GitHub-repo (openbaar), Velopack-installer + auto-update met popup, release-script, testen bij vrienden op AMD/Intel | gebouwd 2026-12-10 (zie 8f); klaar als: vriend installeert zonder hulp én krijgt een testupdate binnen → **v1 klaar** |
 | Na v1 | apps uitsluiten, Discord-webhook-delen | |
 
 ## 8b. Stand fase 1 (2026-12-10)
@@ -324,6 +324,20 @@ Nog niet getest: bediening met muis (kader slepen, stuk aanklikken), geluid bij 
 
 Getest door Claude: opruimen op een testmap (6 nepclips, 1 favoriet, limiet 3,5 MB → 3 oudste niet-favorieten weg, favoriet bleef), bibliotheek gerenderd.
 Nog niet getest: ster/zoeken met de muis, de melding van de recorder bij een volle map.
+
+## 8f. Stand fase 5 (2026-12-10) — klaar om te releasen
+
+- **Versie** staat op één plek (`src/Directory.Build.props`, nu 0.5.0); `release.ps1` overschrijft hem.
+- **Velopack 1.2.161** (NuGet in Clipt.Core, `vpk` als lokale dotnet-tool in `dotnet-tools.json`). Hoofd-exe = `Clipt.Recorder.exe`; snelkoppelingen "Clipt" op bureaublad + startmenu. Installatie per gebruiker in `%LOCALAPPDATA%\Clipt` (geen UAC).
+- **Zelfstandig** (self-contained .NET 11 + FFmpeg 9 shared in `ffmpeg\` naast de app): vrienden hoeven niets te installeren. Grootte: map 372 MB, **installer 165 MB**, update-pakket 158 MB (delta-updates daarna veel kleiner).
+- **Eerste start** na installeren → venster opent. **Snelkoppeling** aanklikken terwijl Clipt al draait → venster opent. **Start met Windows** (HKCU Run met `--autostart`, stil in het systeemvak; instelling "Clipt starten met Windows", standaard aan; wordt bij verwijderen opgeruimd).
+- **Update-check** (alleen geïnstalleerd): 20 s na start en daarna elke 24 u tegen GitHub Releases (repo is openbaar, geen token nodig). Nieuwe versie → wacht tot er geen fullscreen-game/-app draait (`SHQueryUserNotificationState` + fullscreen-check) en er geen clip wordt opgeslagen → popup "Nieuwe versie beschikbaar" met release-notes en **Update / Later / ×**. Later of × = volgende start weer. Update → downloaden met voortgang → recorder netjes stoppen (named event) → Velopack vervangt de bestanden en start Clipt opnieuw → melding "Clipt bijgewerkt". Tijdens een export: eerst wachten.
+- Instellingen → **Over Clipt**: versie + "Controleren op updates".
+- **Release maken:** `.\release.ps1 0.5.0 -Notes "…"` → bouwt, pakt in en publiceert release `v0.5.0` op GitHub (token uit `GITHUB_TOKEN`, `gh` of de opgeslagen Git-login). Proefbouw zonder upload: `-NoUpload` (naar `releases-test\`).
+- `README.md` met installatie-uitleg voor vrienden.
+
+Getest door Claude: gepubliceerde (self-contained) app draait zonder PATH met de meegeleverde FFmpeg (alle exports + recorder-clip), proefinstaller gebouwd. **Niet** getest: installeren, de update-popup en de update zelf — daarvoor zijn echte releases nodig (0.5.0 installeren, daarna 0.5.1 uitbrengen).
+Open: installer is niet ondertekend (SmartScreen-waarschuwing bij vrienden); FFmpeg-bundel is groot (full build, ~235 MB aan DLL's) — kleiner kan met een eigen/lichtere FFmpeg-build.
 
 ## 9. Risico's / te verifiëren in fase 0
 - ~~Process loopback op Win10 22H2~~ ✅ werkt, en vangt apps ongeacht hun uitvoerapparaat (fase 0).

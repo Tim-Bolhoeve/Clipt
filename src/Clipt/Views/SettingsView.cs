@@ -85,6 +85,15 @@ public sealed class SettingsView : UserControl
         };
         Row(null, auto);
 
+        Section("OVER CLIPT");
+        bool installed = AppUpdate.IsInstalled;
+        var check = new Button { Content = "Controleren op updates", IsEnabled = installed };
+        check.Click += async (_, _) => { check.IsEnabled = false; await App.ShowUpdateAsync(manual: true); check.IsEnabled = true; };
+        Row($"Versie {AppUpdate.Version}", check, installed ? null : "Ontwikkelversie: updates en opstarten met Windows werken alleen in de geïnstalleerde app.");
+        var autostart = Switch("Clipt starten met Windows", S.StartWithWindows, v => S.StartWithWindows = v);
+        autostart.IsEnabled = installed;
+        Row(null, autostart);
+
         Content = new ScrollViewer { Content = new Border { Padding = new Thickness(28, 22, 28, 40), Child = _rows }, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     }
 

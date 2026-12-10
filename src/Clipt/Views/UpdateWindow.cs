@@ -1,0 +1,122 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using Clipt.Core;
+using Velopack;
+
+namespace Clipt.Views;
+
+/// <summary>
+/// "Nieuwe versie beschikbaar" popup: Update / Later / ×. Update downloads the release, asks the recorder to quit,
+/// then lets Velopack swap the files and restart Clipt. Later or × does nothing (asked again next start).
+/// </summary>
+public sealed class UpdateWindow : Window
+{
+    readonly UpdateInfo _info;
+    readonly Func<bool> _busy;
+    readonly Button _update = new() { Content = "Update", MinWidth = 110 };
+    readonly Button _later = new() { Content = "Later", MinWidth = 90, Margin = new Thickness(8, 0, 0, 0) };
+    readonly ProgressBar _progress = new() { Maximum = 100, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 14, 0, 0) };
+    readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0), FontSize = 12 };
+    bool _working;
+
+    /// <param name="busy">True while an export runs: then updating has to wait.</param>
+    public UpdateWindow(UpdateInfo info, Func<bool> busy)
+    {
+        _info = info;
+        _busy = busy;
+        Title = "Clipt: nieuwe versie";
+        Width = 460; SizeToContent = SizeToContent.Height; ResizeMode = ResizeMode.NoResize;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        Background = (Brush)FindResource("Bg");
+        Icon = System.Windows.Media.Imaging.BitmapFrame.Create(new Uri("pack://application:,,,/clipt.ico"));
+        SourceInitialized += (_, _) => MainWindow.DarkTitleBar(this);
+
+        string newV = info.TargetFullRelease.Version.ToString();
+        var root = new StackPanel { Margin = new Thickness(22, 18, 22, 18) };
+        root.Children.Add(new TextBlock { Text = "Nieuwe versie beschikbaar", FontSize = 18, FontWeight = FontWeights.SemiBold });
+        root.Children.Add(new TextBlock
+        {
+            Text = $"Clipt {newV} (je hebt {AppUpdate.Version})", Foreground = (Brush)FindResource("Dim"), Margin = new Thickness(0, 4, 0, 12),
+        });
+        string notes = (info.TargetFullRelease.NotesMarkdown ?? "").Trim();
+        if (notes.Length > 0)
+            root.Children.Add(new Border
+            {
+                Background = (Brush)FindResource("Panel"), CornerRadius = new CornerRadius(6), Padding = new Thickness(12, 10, 12, 10), MaxHeight = 220,
+                Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = new TextBlock { Text = PlainNotes(notes), TextWrapping = TextWrapping.Wrap, FontSize = 12 } },
+            });
+        root.Children.Add(new TextBlock
+        {
+            Text = "Bij Update sluit Clipt even af, werkt zichzelf bij en start daarna weer op. Je clips en instellingen blijven staan.",
+            TextWrapping = TextWrapping.Wrap, Foreground = (Brush)FindResource("Dim"), FontSize = 12, Margin = new Thickness(0, 12, 0, 0),
+        });
+        root.Children.Add(_progress);
+        root.Children.Add(_status);
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
+        _update.Style = (Style)FindResource("AccentButton");
+        buttons.Children.Add(_update);
+        buttons.Children.Add(_later);
+        root.Children.Add(buttons);
+        Content = root;
+
+        _update.Click += async (_, _) => await UpdateAsync();
+        _later.Click += (_, _) => Close();
+        Closing += (_, e) => e.Cancel = _working; // can't stop halfway through
+    }
+
+    /// <summary>Release notes are Markdown; show them as readable plain text.</summary>
+    static string PlainNotes(string md) =>
+        string.Join("\n", md.Replace("\r", "").Split('\n').Select(l => l.TrimStart('#', ' ').Replace("**", "").Replace("`", "")
+            .Replace("- ", "• ", StringComparison.Ordinal)));
+
+    async Task UpdateAsync()
+    {
+        if (_busy())
+        {
+            _status.Foreground = (Brush)FindResource("Accent");
+            _status.Text = "Er loopt nog een export. Wacht tot die klaar is en klik dan op Update.";
+            return;
+        }
+        _working = true;
+        _update.IsEnabled = _later.IsEnabled = false;
+        _progress.Visibility = Visibility.Visible;
+        _status.Foreground = (Brush)FindResource("Text");
+        _status.Text = "Downloaden…";
+        try
+        {
+            var m = AppUpdate.Manager();
+            await m.DownloadUpdatesAsync(_info, p => Dispatcher.BeginInvoke(() => { _progress.Value = p; _status.Text = $"Downloaden… {p}%"; }));
+            _status.Text = "Installeren…";
+            Log.Info($"update {_info.TargetFullRelease.Version} downloaded, stopping recorder and applying");
+            StopRecorder();
+            m.ApplyUpdatesAndRestart(_info); // exits this process; Velopack replaces the files and starts Clipt again
+        }
+        catch (Exception e)
+        {
+            Log.Error("update", e);
+            _working = false;
+            _update.IsEnabled = _later.IsEnabled = true;
+            _progress.Visibility = Visibility.Collapsed;
+            _status.Foreground = (Brush)FindResource("Accent");
+            _status.Text = "Update mislukt: " + e.Message + "\nProbeer het later opnieuw.";
+        }
+    }
+
+    /// <summary>Asks the recorder to quit (named event) and waits up to 5 s until it has.</summary>
+    static void StopRecorder()
+    {
+        try
+        {
+            if (!EventWaitHandle.TryOpenExisting(AppUpdate.QuitEventName, out var ev)) return;
+            using (ev) ev.Set();
+            if (!Mutex.TryOpenExisting(AppUpdate.RecorderMutexName, out var mutex)) return;
+            using (mutex)
+            {
+                try { if (mutex.WaitOne(5000)) mutex.ReleaseMutex(); }
+                catch (AbandonedMutexException) { }
+            }
+        }
+        catch (Exception e) { Log.Warn($"stop recorder: {e.Message}"); }
+    }
+}

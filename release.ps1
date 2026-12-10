@@ -42,15 +42,11 @@ if (-not $NoUpload) {
     $token = $env:GITHUB_TOKEN
     if (-not $token -and (Get-Command gh -ErrorAction SilentlyContinue)) { $token = (gh auth token) }
     if (-not $token) {
-        # Windows PowerShell pipes mangle stdin for native tools, so write it directly.
-        $psi = New-Object System.Diagnostics.ProcessStartInfo "git", "credential fill"
-        $psi.UseShellExecute = $false; $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.CreateNoWindow = $true
-        $p = [System.Diagnostics.Process]::Start($psi)
-        $p.StandardInput.NewLine = "`n"
-        $p.StandardInput.WriteLine("protocol=https"); $p.StandardInput.WriteLine("host=github.com"); $p.StandardInput.WriteLine("")
-        $p.StandardInput.Close()
-        $cred = $p.StandardOutput.ReadToEnd() -split "`n"
-        $p.WaitForExit()
+        # Windows PowerShell mangles stdin for native tools; feed git a file through cmd instead.
+        $in = Join-Path $env:TEMP "clipt-cred-$PID.txt"
+        [IO.File]::WriteAllText($in, "protocol=https`nhost=github.com`n`n", (New-Object Text.UTF8Encoding $false))
+        $cred = cmd /c "git credential fill < `"$in`""
+        Remove-Item $in -ErrorAction SilentlyContinue
         $token = ($cred | Where-Object { $_ -like "password=*" } | Select-Object -First 1) -replace '^password=', ''
     }
     if (-not $token) { throw "Geen GitHub-token gevonden (zet GITHUB_TOKEN, of log in met gh / git push)." }

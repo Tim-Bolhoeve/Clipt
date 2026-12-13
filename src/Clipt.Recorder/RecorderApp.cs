@@ -144,6 +144,21 @@ public sealed unsafe class RecorderApp : IDisposable
         _tray.Notify("Sneltoets werkt niet", why + ". Kies een andere in de instellingen.", error: true);
     }
 
+    /// <summary>Before 0.5.1 the buffer was &lt;main folder&gt;\buffer: delete only our own segment files there, then the folder if empty.</summary>
+    void RemoveOldBuffer()
+    {
+        string old = _settings.OldBufferFolder;
+        if (!Directory.Exists(old)) return;
+        try
+        {
+            foreach (var f in Directory.GetFiles(old, "seg_*.ts").Concat(Directory.GetFiles(old, "clip_*.ts")))
+                try { File.Delete(f); } catch { }
+            if (!Directory.EnumerateFileSystemEntries(old).Any()) Directory.Delete(old);
+            Log.Info($"old buffer folder cleaned: {old}");
+        }
+        catch (Exception e) { Log.Warn($"old buffer cleanup: {e.Message}"); }
+    }
+
     void StartRecording()
     {
         Directory.CreateDirectory(_settings.ClipsFolder);
@@ -153,7 +168,8 @@ public sealed unsafe class RecorderApp : IDisposable
         _audio = new AudioEngine(_settings);
 
         // Keep a little more than the longest possible clip.
-        _ring = new SegmentRing(_settings.BufferFolder, _settings.SecondsBack + _settings.SecondsAfter + 10);
+        RemoveOldBuffer();
+        _ring = new SegmentRing(Settings.BufferFolder, _settings.SecondsBack + _settings.SecondsAfter + 10);
         _ring.AddStream(_video.Encoder.Context);
         var tracks = _audio.Tracks;
         var ring = _ring;

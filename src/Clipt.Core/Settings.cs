@@ -41,7 +41,10 @@ public sealed class Settings
     public List<string> ExcludedApps { get; set; } = new();
 
     [JsonIgnore] public string ClipsFolder => Path.Combine(MainFolder, "clips");
-    [JsonIgnore] public string BufferFolder => Path.Combine(MainFolder, "buffer");
+    /// <summary>Rolling recording buffer: local app data (hidden, not roaming), out of sight of the user.</summary>
+    [JsonIgnore] public static string BufferFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Clipt", "buffer");
+    /// <summary>Where the buffer lived before 0.5.1 (inside the main folder); cleaned up on start.</summary>
+    [JsonIgnore] public string OldBufferFolder => Path.Combine(MainFolder, "buffer");
     [JsonIgnore] public string ExportsFolder => Path.Combine(MainFolder, "exports");
 
     public static string AppDataFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Clipt");

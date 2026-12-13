@@ -63,7 +63,7 @@ public sealed class ClipSaver
         string output = Unique(Path.Combine(folder, name + ".mp4"));
 
         // One continuous TS stream → byte concatenation is valid.
-        string joined = Path.Combine(_settings.BufferFolder, $"clip_{Environment.TickCount64}.ts");
+        string joined = Path.Combine(Settings.BufferFolder, $"clip_{Environment.TickCount64}.ts");
         using (var dst = File.Create(joined))
             foreach (var s in segs)
             {

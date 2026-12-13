@@ -339,6 +339,8 @@ Nog niet getest: ster/zoeken met de muis, de melding van de recorder bij een vol
 Getest door Claude: gepubliceerde (self-contained) app draait zonder PATH met de meegeleverde FFmpeg (alle exports + recorder-clip), proefinstaller gebouwd. **Niet** getest: installeren, de update-popup en de update zelf — daarvoor zijn echte releases nodig (0.5.0 installeren, daarna 0.5.1 uitbrengen).
 Open: installer is niet ondertekend (SmartScreen-waarschuwing bij vrienden); FFmpeg-bundel is groot (full build, ~235 MB aan DLL's) — kleiner kan met een eigen/lichtere FFmpeg-build.
 
+**Na v0.5.0 (2026-12-13):** de ringbuffer staat niet meer in `<hoofdmap>\buffer` maar in `%LOCALAPPDATA%\Clipt\buffer` (verborgen, lokaal, voor alle gebruikers); de recorder ruimt de oude map bij het starten op (alleen eigen `seg_*.ts`/`clip_*.ts`, daarna de map als die leeg is). Bij verwijderen van Clipt gaat de buffer mee weg.
+
 ## 9. Risico's / te verifiëren in fase 0
 - ~~Process loopback op Win10 22H2~~ ✅ werkt, en vangt apps ongeacht hun uitvoerapparaat (fase 0).
 - `Alt+Z` vs. NVIDIA-overlay: wie wint als beide actief zijn, en is het conflict betrouwbaar te detecteren?

@@ -27,18 +27,18 @@ public sealed class EditorView : UserControl, IDisposable
     readonly Timeline _timeline = new() { Margin = new Thickness(0, 10, 0, 0) };
     readonly Button _play = new() { Content = "▶", Width = 46, FontSize = 15, Padding = new Thickness(0, 6, 0, 6), ToolTip = T("Play / pause (space)", "Afspelen / pauze (spatie)") };
     readonly TextBlock _time = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 6, 0), FontFamily = Brand.Mono };
-    readonly TextBlock _sel = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
+    readonly TextBlock _sel = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0), MinWidth = 190 };
     readonly Button _cropBtn = Tool(T("Crop [C]", "Bijsnijden [C]"), T("Drag a frame over the picture; Enter or C = done", "Kader over het beeld slepen; Enter of C = klaar"));
-    readonly ComboBox _cropPreset = new() { MinWidth = 150, Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+    readonly ComboBox _cropPreset = new() { Width = 200, MinWidth = 0, Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
     readonly Button _undoBtn = Glyph("\uE7A7", T("Undo (Ctrl+Z)", "Ongedaan maken (Ctrl+Z)")), _redoBtn = Glyph("\uE7A6", T("Redo (Ctrl+Y)", "Opnieuw (Ctrl+Y)"));
     readonly StackPanel _mixer = new();
     readonly Button _exportOriginal = new() { Content = T("Export original", "Exporteer origineel"), Margin = new Thickness(0, 0, 0, 8) };
     readonly Button _exportSmall = new() { Margin = new Thickness(0, 0, 0, 8), Style = Brand.Style("AccentButton") };
-    readonly TextBlock _smallInfo = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap };
-    readonly ProgressBar _progress = new() { Maximum = 1, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 6, 0, 6) };
+    readonly TextBlock _smallInfo = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap, Height = 34 };
+    readonly ProgressBar _progress = new() { Maximum = 1, Visibility = Visibility.Hidden, Margin = new Thickness(0, 6, 0, 6) };
     readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12 };
-    readonly Button _cancel = new() { Content = T("Cancel", "Annuleren"), Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(10, 4, 10, 4) };
-    readonly Button _showFile = new() { Content = T("Open folder", "Map openen"), Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 6, 0, 0) };
+    readonly Button _cancel = new() { Content = T("Cancel", "Annuleren"), Visibility = Visibility.Hidden, Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 6, 0) };
+    readonly Button _showFile = new() { Content = T("Open folder", "Map openen"), Visibility = Visibility.Hidden, Padding = new Thickness(10, 4, 10, 4) };
 
     static readonly (string Label, string Value, double? Aspect)[] CropPresets =
     {
@@ -124,7 +124,12 @@ public sealed class EditorView : UserControl, IDisposable
         _cancel.Click += (_, _) => _exportCts?.Cancel();
         _showFile.Click += (_, _) => { if (_lastExport != null) Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{_lastExport}\"") { UseShellExecute = true }); };
         _smallInfo.Foreground = (Brush)FindResource("Dim");
-        foreach (var c in new UIElement[] { _exportOriginal, _exportSmall, _smallInfo, _progress, _status, _cancel, _showFile }) export.Children.Add(c);
+        // Every part keeps its space (Hidden, fixed heights): the panel never changes height, so the preview never jumps.
+        _status.Height = 34;
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
+        actions.Children.Add(_cancel);
+        actions.Children.Add(_showFile);
+        foreach (var c in new UIElement[] { _exportOriginal, _exportSmall, _smallInfo, _progress, _status, actions }) export.Children.Add(c);
         var exportBox = Panel("EXPORT", export);
         exportBox.Width = 290;
         exportBox.Margin = new Thickness(12, 0, 0, 0);
@@ -141,6 +146,20 @@ public sealed class EditorView : UserControl, IDisposable
 
         _timeline.SeekRequested += t => { _player?.Seek(t); _timeline.Position = t; UpdateTime(); };
         _timeline.Clicked += t => { _selT = t; SyncTimeline(); };
+        _timeline.SplitMoved += (i, t) =>
+        {
+            if (_edit == null || i < 0 || i >= _edit.Splits.Count) return;
+            var sel = _selT is double st ? SegmentAt(st) : null;
+            double old = _edit.Splits[i], now = _edit.MoveSplit(i, t);
+            if (sel is var (a, b)) // keep the same piece selected
+            {
+                if (Math.Abs(a - old) < 1e-4) a = now;
+                if (Math.Abs(b - old) < 1e-4) b = now;
+                _selT = (a + b) / 2;
+            }
+            EditChanged();
+        };
+        _timeline.RightClicked += ShowTimelineMenu;
         _timeline.TrimChanged += () =>
         {
             if (_edit == null) return;
@@ -378,7 +397,7 @@ public sealed class EditorView : UserControl, IDisposable
     {
         _play.IsEnabled = on && !Busy;
         _exportOriginal.IsEnabled = _exportSmall.IsEnabled = on && !Busy;
-        _cancel.Visibility = Busy ? Visibility.Visible : Visibility.Collapsed;
+        _cancel.Visibility = Busy ? Visibility.Visible : Visibility.Hidden;
     }
 
     void ResetEdit()
@@ -418,10 +437,33 @@ public sealed class EditorView : UserControl, IDisposable
         Commit();
     }
 
-    void Split()
+    /// <summary>Right click on the timeline: remove a cut line, take a piece out / put it back, or cut there.</summary>
+    void ShowTimelineMenu(double t, int split)
+    {
+        if (_edit == null || _player == null) return;
+        var menu = new ContextMenu { PlacementTarget = _timeline };
+        void Item(string text, Action a) { var m = new MenuItem { Header = text }; m.Click += (_, _) => a(); menu.Items.Add(m); }
+        if (split >= 0)
+            Item(T("Remove cut", "Knip weghalen"), () => { _edit.RemoveSplit(split); _selT = null; EditChanged(); Commit(); });
+        else if (t >= _edit.In && t < _edit.Out)
+        {
+            if (_edit.Segments().Count > 1 && SegmentAt(t) is var (a, b))
+            {
+                _selT = t;
+                SyncTimeline();
+                Item(_edit.IsRemoved(a, b) ? T("Restore piece", "Stuk terugzetten") : T("Remove piece", "Stuk weghalen"), ToggleRemove);
+            }
+            Item(T("Cut here", "Knip hier"), () => Split(t));
+        }
+        if (menu.Items.Count > 0) menu.IsOpen = true;
+    }
+
+    void Split() { if (_player != null) Split(_player.Position); }
+
+    void Split(double at)
     {
         if (_player == null || _edit == null) return;
-        double t = Math.Round(_player.Position, 3);
+        double t = Math.Round(at, 3);
         if (t <= _edit.In + 0.1 || t >= _edit.Out - 0.1 || _edit.Splits.Any(s => Math.Abs(s - t) < 0.1)) { Hint(T("Can't cut here (too close to an edge or cut).", "Hier kan niet geknipt worden (te dicht bij een rand of knip).")); return; }
         _edit.Splits.Add(t);
         _edit.Splits.Sort();
@@ -608,7 +650,7 @@ public sealed class EditorView : UserControl, IDisposable
         _exportCts = new CancellationTokenSource();
         _progress.Value = 0;
         _progress.Visibility = Visibility.Visible;
-        _showFile.Visibility = Visibility.Collapsed;
+        _showFile.Visibility = Visibility.Hidden;
         _status.Foreground = (Brush)FindResource("Text");
         _status.Text = small ? T($"Making the {s.SizeLimitMB} MB version (2 passes)…", $"Bezig met {s.SizeLimitMB} MB-versie (2 passes)…") : T("Exporting…", "Bezig met exporteren…");
         SetEnabled(true);
@@ -651,7 +693,7 @@ public sealed class EditorView : UserControl, IDisposable
         {
             _exportCts.Dispose();
             _exportCts = null;
-            _progress.Visibility = Visibility.Collapsed;
+            _progress.Visibility = Visibility.Hidden;
             SetEnabled(_player != null);
             UpdateLabels();
         }
@@ -667,9 +709,20 @@ public sealed class EditorView : UserControl, IDisposable
     {
         if (_player == null || _edit == null) return "not loaded";
         _player.Pause();
-        _player.Seek(3); Split();
-        _player.Seek(5); Split();
+        ResetEdit(); // start from a clean edit, whatever an earlier run saved
+        Split(3); Split(5);
         _selT = 4; ToggleRemove();
+        // Drag the first cut to 2.5 s: the removed piece grows along (2.5-5).
+        _edit.MoveSplit(0, 2.5);
+        string moved = $"after move kept={string.Join(",", _edit.Kept().Select(k => $"{k.Start:0.0}-{k.End:0.0}"))}";
+        // Remove the cut at 5 s (removed left, kept right): the merged piece is kept → everything kept, one cut left.
+        _edit.RemoveSplit(1);
+        string removedCut = $"after remove cut kept={string.Join(",", _edit.Kept().Select(k => $"{k.Start:0.0}-{k.End:0.0}"))} splits={string.Join(",", _edit.Splits.Select(s => s.ToString("0.0")))}";
+        _edit.Splits.Clear(); _edit.Removed.Clear();
+        Split(3); Split(5);
+        _selT = 4; ToggleRemove();
+        Commit();
+        Log.Info($"smoke cuts: {moved}; {removedCut}");
         _cropPreset.SelectedIndex = 3; // 9:16
         string withCrop = $"kept={string.Join(",", _edit.Kept().Select(k => $"{k.Start:0.0}-{k.End:0.0}"))} crop={(_edit.Crop == null ? "none" : string.Join(",", _edit.Crop.Select(c => c.ToString("0.000"))))}";
         Undo();

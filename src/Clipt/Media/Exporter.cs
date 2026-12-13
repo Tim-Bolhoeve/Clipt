@@ -92,6 +92,43 @@ public sealed class ClipEdit
         return kept.Where(k => k.Item2 - k.Item1 > 0.02).ToList();
     }
 
+    /// <summary>Moves cut <paramref name="i"/> to t (kept 0.1 s away from its neighbours); removed ranges that started or
+    /// ended at the cut move along. Returns the time it ended up at.</summary>
+    public double MoveSplit(int i, double t)
+    {
+        if (i < 0 || i >= Splits.Count) return t;
+        double p = Splits[i];
+        double lo = Math.Max(In, i > 0 ? Splits[i - 1] : 0) + 0.1;
+        double hi = Math.Min(Out, i + 1 < Splits.Count ? Splits[i + 1] : Out) - 0.1;
+        if (hi <= lo) return p;
+        double q = Math.Round(Math.Clamp(t, lo, hi), 3);
+        foreach (var r in Removed)
+        {
+            if (Math.Abs(r[0] - p) < Eps) r[0] = q;
+            if (Math.Abs(r[1] - p) < Eps) r[1] = q;
+        }
+        Splits[i] = q;
+        return q;
+    }
+
+    /// <summary>Takes cut <paramref name="i"/> away. If only one side was removed, that side comes back (one piece, kept).</summary>
+    public void RemoveSplit(int i)
+    {
+        if (i < 0 || i >= Splits.Count) return;
+        double p = Splits[i];
+        var segs = Segments();
+        int k = segs.FindIndex(s => Math.Abs(s.End - p) < Eps);
+        if (k >= 0 && k + 1 < segs.Count)
+        {
+            var (la, lb) = segs[k];
+            var (ra, rb) = segs[k + 1];
+            bool left = IsRemoved(la, lb), right = IsRemoved(ra, rb);
+            if (left && !right) ToggleRemoved(la, lb);
+            else if (right && !left) ToggleRemoved(ra, rb);
+        }
+        Splits.RemoveAt(i);
+    }
+
     public void ToggleRemoved(double a, double b)
     {
         if (IsRemoved(a, b))

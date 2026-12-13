@@ -51,13 +51,18 @@ public sealed class Timeline : FrameworkElement
     public (double Start, double End)? Selected { get; set; }
     /// <summary>User clicked at a time (used to select a piece).</summary>
     public event Action<double>? Clicked;
+    /// <summary>User dragged cut line <c>index</c> (into Splits) to a new time; the owner clamps and stores it.</summary>
+    public event Action<int, double>? SplitMoved;
+    /// <summary>Right click: time, and the index of the cut line under the mouse (-1 if none).</summary>
+    public event Action<double, int>? RightClicked;
 
     /// <summary>User scrubbed to a time.</summary>
     public event Action<double>? SeekRequested;
     /// <summary>User moved a trim handle (In/Out already updated).</summary>
     public event Action? TrimChanged;
 
-    enum Drag { None, In, Out, Scrub }
+    enum Drag { None, In, Out, Scrub, Split }
+    int _dragSplit = -1;
     Drag _drag;
     bool _clickSent;
 
@@ -70,6 +75,8 @@ public sealed class Timeline : FrameworkElement
     static readonly Brush CutBrush = MakeHatch();
     static readonly Pen SplitPen = Brand.Pen("Mist", 1.5, 0.9);
     static readonly Pen SelectedPen = Brand.Pen("AccentStroke", 2);
+    static readonly Brush SelectedFill = Brand.Frozen("AccentStroke", 0.12);
+    static readonly Brush SplitGrip = Brand.Frozen("Mist");
 
     static Brush MakeHatch()
     {
@@ -220,10 +227,16 @@ public sealed class Timeline : FrameworkElement
             double ra = X(Math.Max(a, In)), rb = X(Math.Min(b, Out));
             if (rb > ra) dc.DrawRectangle(CutBrush, null, new Rect(ra, top, rb - ra, bottom - top));
         }
-        foreach (var sp in Splits)
-            if (sp > In && sp < Out) dc.DrawLine(SplitPen, new Point(X(sp), top), new Point(X(sp), bottom));
         if (Selected is var (sa, sb))
-            dc.DrawRectangle(null, SelectedPen, new Rect(X(sa) + 1, top + 3, Math.Max(1, X(sb) - X(sa) - 2), bottom - top - 6));
+            dc.DrawRectangle(SelectedFill, SelectedPen, new Rect(X(sa) + 1, top + 3, Math.Max(1, X(sb) - X(sa) - 2), bottom - top - 6));
+        // Cut lines with a grip on top: they can be dragged (and removed via right click).
+        foreach (var sp in Splits)
+            if (sp > In && sp < Out)
+            {
+                double xs = X(sp);
+                dc.DrawLine(SplitPen, new Point(xs, top), new Point(xs, bottom));
+                dc.DrawRoundedRectangle(SplitGrip, null, new Rect(xs - 4, top - 2, 8, 14), 3, 3);
+            }
         // Trimmed-off parts dimmed, selection outlined, handles.
         if (xi > x0) dc.DrawRectangle(DimBrush, null, new Rect(x0, top, xi - x0, bottom - top));
         if (xo < x1) dc.DrawRectangle(DimBrush, null, new Rect(xo, top, x1 - xo, bottom - top));
@@ -263,6 +276,7 @@ public sealed class Timeline : FrameworkElement
         double x = e.GetPosition(this).X;
         if (Math.Abs(x - X(In)) <= Grab) _drag = Drag.In;
         else if (Math.Abs(x - X(Out)) <= Grab) _drag = Drag.Out;
+        else if (SplitAt(x) is int si && si >= 0) { _drag = Drag.Split; _dragSplit = si; }
         else _drag = Drag.Scrub;
         _clickSent = false;
         CaptureMouse();
@@ -274,12 +288,35 @@ public sealed class Timeline : FrameworkElement
     {
         double x = e.GetPosition(this).X;
         if (_drag != Drag.None) { Apply(x); return; }
-        Cursor = Math.Abs(x - X(In)) <= Grab || Math.Abs(x - X(Out)) <= Grab ? Cursors.SizeWE : Cursors.Hand;
+        Cursor = Math.Abs(x - X(In)) <= Grab || Math.Abs(x - X(Out)) <= Grab || SplitAt(x) >= 0 ? Cursors.SizeWE : Cursors.Hand;
+    }
+
+    /// <summary>Index into Splits of the visible cut line within grabbing distance of x, or -1.</summary>
+    int SplitAt(double x)
+    {
+        int best = -1;
+        double bestD = Grab + 1;
+        for (int i = 0; i < Splits.Count; i++)
+        {
+            double sp = Splits[i];
+            if (sp <= In || sp >= Out) continue;
+            double d = Math.Abs(x - X(sp));
+            if (d <= Grab && d < bestD) { best = i; bestD = d; }
+        }
+        return best;
+    }
+
+    protected override void OnMouseRightButtonUp(MouseButtonEventArgs e)
+    {
+        double x = e.GetPosition(this).X;
+        RightClicked?.Invoke(T(x), SplitAt(x));
+        e.Handled = true;
     }
 
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
         _drag = Drag.None;
+        _dragSplit = -1;
         ReleaseMouseCapture();
     }
 
@@ -297,6 +334,10 @@ public sealed class Timeline : FrameworkElement
                 Out = Math.Clamp(t, In + MinSel, Duration);
                 TrimChanged?.Invoke();
                 SeekRequested?.Invoke(Out);
+                break;
+            case Drag.Split:
+                SplitMoved?.Invoke(_dragSplit, t);
+                SeekRequested?.Invoke(_dragSplit >= 0 && _dragSplit < Splits.Count ? Splits[_dragSplit] : t);
                 break;
             case Drag.Scrub:
                 if (!_clickSent) { _clickSent = true; Clicked?.Invoke(t); }

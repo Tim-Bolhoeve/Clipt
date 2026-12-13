@@ -1,4 +1,4 @@
-using System.IO.Pipes;
+﻿using System.IO.Pipes;
 using System.Windows;
 using System.Windows.Threading;
 using Clipt.Core;
@@ -25,7 +25,11 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        // Velopack needs this in every exe of the package, not only the main one: without it UpdateManager
+        // has no locator here and the update popup / "check for updates" silently fail.
+        Velopack.VelopackApp.Build().Run();
         SetCurrentProcessExplicitAppUserModelID("Clipt.App");
+        if (e.Args is ["--test-update", var outFile]) { TestUpdate(outFile); return; }
         if (e.Args is ["--test-export", var clip, var outDir]) { TestExport(clip, outDir); return; }
         if (e.Args is ["--test-cleanup", var dir]) { TestCleanup(dir); return; }
         _mutex = new Mutex(true, @"Local\Clipt.UI", out bool first);
@@ -84,6 +88,8 @@ public partial class App : Application
         }
         win.Show();
         win.HandleArgs(e.Args);
+        // Offer an update right when the window opens (the recorder only does this later, for autostarts).
+        if (!e.Args.Contains("--update")) _ = ShowUpdateAsync(manual: false);
         new Thread(ListenPipe) { IsBackground = true, Name = "ui-pipe" }.Start();
     }
 
@@ -153,6 +159,15 @@ public partial class App : Application
     }
 
     /// <summary>Dev check on a scratch folder: 6 fake clips of 1 MB (one favourite), limit 3.5 MB → oldest non-favourites go.</summary>
+    /// <summary>Dev check: is this exe seen as installed, and does it find a newer release?</summary>
+    void TestUpdate(string outFile)
+    {
+        Log.Init(Path.GetDirectoryName(Path.GetFullPath(outFile))!, "test-update.log");
+        var info = Task.Run(AppUpdate.CheckAsync).GetAwaiter().GetResult();
+        File.WriteAllText(outFile, $"installed={AppUpdate.IsInstalled} version={AppUpdate.Version} update={info?.TargetFullRelease.Version}");
+        Shutdown();
+    }
+
     void TestCleanup(string dir)
     {
         Log.Init(dir, "test-cleanup.log");
@@ -175,6 +190,8 @@ public partial class App : Application
     }
 
     /// <summary>Checks GitHub and shows the update popup (owned by the main window when that is open).</summary>
+    static string? _autoOffered;
+
     public static async Task ShowUpdateAsync(bool manual, bool shutdownIfNone = false)
     {
         var info = await AppUpdate.CheckAsync();
@@ -186,6 +203,14 @@ public partial class App : Application
             return;
         }
         if (app.Windows.OfType<Views.UpdateWindow>().FirstOrDefault() is { } open) { open.Activate(); return; }
+        // Automatic offers: once per version per session (also when the recorder asks again after "Later").
+        string version = info.TargetFullRelease.Version.ToString();
+        if (!manual && version == _autoOffered)
+        {
+            if (shutdownIfNone && app.MainWindow == null) app.Shutdown();
+            return;
+        }
+        if (!manual) _autoOffered = version;
         var w = new Views.UpdateWindow(info, () => (app.MainWindow as MainWindow)?.ExportBusy == true);
         if (app.MainWindow is MainWindow main && main.IsVisible) w.Owner = main;
         else app.MainWindow = w;

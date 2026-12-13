@@ -120,7 +120,8 @@ Step "Publiceren op GitHub als v$Version"
 & $dotnet vpk upload github --repoUrl $repo --token $token -o $out --publish `
     --releaseName "Clipt $Version" --tag "v$Version" --targetCommitish (git rev-parse HEAD)
 Check "vpk upload"
-git fetch --tags | Out-Null
+# via cmd: git writes progress to stderr, which PowerShell would turn into a terminating error
+cmd /c "git fetch --tags >nul 2>&1"
 
 Write-Host "`nRelease v$Version staat online: $repo/releases/tag/v$Version" -ForegroundColor Green
-Write-Host "Nieuwe vrienden: stuur ze Clipt-win-Setup.exe. Wie Clipt al heeft, krijgt de update-popup bij de volgende start."
+Write-Host "Nieuwe vrienden: stuur ze Clipt-win-Setup.exe. Wie Clipt al heeft, krijgt de update-popup zodra die Clipt opent."

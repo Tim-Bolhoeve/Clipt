@@ -21,18 +21,21 @@ public sealed class MainWindow : Window
         Width = 1280; Height = 820; MinWidth = 900; MinHeight = 600;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = (Brush)FindResource("Bg");
+        FontFamily = Brand.Ui;
+        Foreground = Brand.Brush("Text");
+        FontSize = 13;
         UseLayoutRounding = true;
-        Icon = System.Windows.Media.Imaging.BitmapFrame.Create(new Uri("pack://application:,,,/clipt.ico"));
+        Icon = System.Windows.Media.Imaging.BitmapFrame.Create(Brand.Asset("clipt.ico"));
         SourceInitialized += (_, _) => DarkTitleBar(this);
 
-        var nav = new StackPanel { Margin = new Thickness(10, 16, 10, 10) };
-        nav.Children.Add(new TextBlock { Text = "● Clipt", FontSize = 18, FontWeight = FontWeights.Bold, Margin = new Thickness(14, 0, 0, 18), Foreground = (Brush)FindResource("Accent") });
+        var nav = new StackPanel { Margin = new Thickness(12, 20, 12, 12) };
+        nav.Children.Add(Wordmark());
         _navClips = NavButton("Clips", () => ShowLibrary());
         _navSettings = NavButton("Instellingen", ShowSettings);
         nav.Children.Add(_navClips);
         nav.Children.Add(_navSettings);
 
-        var navBorder = new Border { Width = 190, Background = (Brush)FindResource("Panel"), Child = nav };
+        var navBorder = new Border { Width = 200, Background = (Brush)FindResource("Panel"), Child = nav };
         var grid = new Grid { Background = (Brush)FindResource("Bg") };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition());
@@ -42,6 +45,17 @@ public sealed class MainWindow : Window
         Content = grid;
         ShowLibrary();
         Closed += (_, _) => _editor?.Dispose();
+    }
+
+    /// <summary>Wordmark (BRAND.md §2): glyph 22 px + "Clipt" in Space Grotesk Bold 20, 8 px apart, Mist.</summary>
+    static FrameworkElement Wordmark()
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0, 0, 24) };
+        var glyph = new Image { Source = new System.Windows.Media.Imaging.BitmapImage(Brand.Asset("clipt-glyph-64.png")), Width = 22, Height = 22, VerticalAlignment = VerticalAlignment.Center };
+        RenderOptions.SetBitmapScalingMode(glyph, BitmapScalingMode.HighQuality);
+        row.Children.Add(glyph);
+        row.Children.Add(new TextBlock { Text = "Clipt", FontFamily = Brand.Display, FontWeight = FontWeights.Bold, FontSize = 20, Margin = new Thickness(8, 0, 0, 1), VerticalAlignment = VerticalAlignment.Center });
+        return row;
     }
 
     Button NavButton(string text, Action click)
@@ -54,7 +68,7 @@ public sealed class MainWindow : Window
     void Select(Button active)
     {
         foreach (var b in new[] { _navClips, _navSettings })
-            b.Background = b == active ? (Brush)FindResource("Panel2") : Brushes.Transparent;
+            b.Tag = b == active ? "active" : null;
     }
 
     bool LeaveEditor()

@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -61,34 +61,36 @@ public sealed class Timeline : FrameworkElement
     Drag _drag;
     bool _clickSent;
 
-    static readonly Brush BgBrush = Frozen(Color.FromRgb(0x1F, 0x20, 0x26));
-    static readonly Brush LaneBrush = Frozen(Color.FromRgb(0x26, 0x28, 0x2F));
-    static readonly Brush WaveBrush = Frozen(Color.FromRgb(0x5E, 0xB1, 0xEF));
-    static readonly Brush WaveMuted = Frozen(Color.FromRgb(0x4A, 0x4C, 0x55));
-    static readonly Brush DimBrush = Frozen(Color.FromArgb(160, 0, 0, 0));
+    // Colours from the theme (BRAND.md §6 "Tijdlijn"): Ink900 base, Ink800 lanes, Tide audio, Volt selection, Flare cut-outs, Mist playhead.
+    static readonly Brush BgBrush = Brand.Frozen("Ink900");
+    static readonly Brush LaneBrush = Brand.Frozen("Ink800");
+    static readonly Brush WaveBrush = Brand.Frozen("Tide");
+    static readonly Brush WaveMuted = Brand.Frozen("Ink600");
+    static readonly Brush DimBrush = Brand.Frozen("Ink950", 0.65);
     static readonly Brush CutBrush = MakeHatch();
-    static readonly Pen SplitPen = FrozenPen(Color.FromArgb(230, 255, 255, 255), 1.5);
-    static readonly Pen SelectedPen = FrozenPen(Color.FromRgb(0xFF, 0xD3, 0x5C), 2);
+    static readonly Pen SplitPen = Brand.Pen("Mist", 1.5, 0.9);
+    static readonly Pen SelectedPen = Brand.Pen("Volt", 2);
 
     static Brush MakeHatch()
     {
-        // Dark red with diagonal stripes: "this part is cut out".
+        // Flare at 35 % with diagonal stripes: "this part is cut out".
         var g = new DrawingGroup();
-        g.Children.Add(new GeometryDrawing(Frozen(Color.FromArgb(190, 40, 8, 10)), null, new RectangleGeometry(new Rect(0, 0, 10, 10))));
-        g.Children.Add(new GeometryDrawing(null, FrozenPen(Color.FromArgb(150, 229, 72, 77), 2), new LineGeometry(new Point(0, 10), new Point(10, 0))));
+        g.Children.Add(new GeometryDrawing(Brand.Frozen("Ink950", 0.6), null, new RectangleGeometry(new Rect(0, 0, 10, 10))));
+        g.Children.Add(new GeometryDrawing(Brand.Frozen("Flare", 0.35), null, new RectangleGeometry(new Rect(0, 0, 10, 10))));
+        g.Children.Add(new GeometryDrawing(null, Brand.Pen("Flare", 1.5, 0.55), new LineGeometry(new Point(0, 10), new Point(10, 0))));
         var b = new DrawingBrush(g) { TileMode = TileMode.Tile, Viewport = new Rect(0, 0, 10, 10), ViewportUnits = BrushMappingMode.Absolute };
         b.Freeze();
         return b;
     }
-    static readonly Brush AccentBrush = Frozen(Color.FromRgb(0xE5, 0x48, 0x4D));
-    static readonly Brush TickBrush = Frozen(Color.FromRgb(0x9A, 0x9C, 0xA6));
-    static readonly Pen TickPen = FrozenPen(Color.FromRgb(0x50, 0x52, 0x5C), 1);
-    static readonly Pen PlayPen = FrozenPen(Colors.White, 2);
-    static readonly Pen SelPen = FrozenPen(Color.FromRgb(0xE5, 0x48, 0x4D), 2);
-    static readonly Typeface Face = new("Segoe UI");
+    static readonly Brush AccentBrush = Brand.Frozen("Volt");
+    static readonly Brush TickBrush = Brand.Frozen("Dim");
+    static readonly Pen TickPen = Brand.Pen("Ink700", 1);
+    static readonly Pen PlayPen = Brand.Pen("Mist", 2);
+    static readonly Brush PlayBrush = Brand.Frozen("Mist");
+    static readonly Pen SelPen = Brand.Pen("Volt", 2);
+    static readonly Typeface Face = new(Brand.Mono, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+    static readonly Typeface LabelFace = new(Brand.Ui, FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
 
-    static Brush Frozen(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
-    static Pen FrozenPen(Color c, double w) { var p = new Pen(Frozen(c), w); p.Freeze(); return p; }
 
     public Timeline()
     {
@@ -132,7 +134,7 @@ public sealed class Timeline : FrameworkElement
         using var dc = _base.RenderOpen();
         double w = ActualWidth, h = ActualHeight;
         if (w <= 0) return;
-        dc.DrawRoundedRectangle(BgBrush, null, new Rect(0, 0, w, h), 6, 6);
+        dc.DrawRoundedRectangle(BgBrush, null, new Rect(0, 0, w, h), 12, 12);
         double x0 = X(0), x1 = X(Duration), inner = x1 - x0;
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
 
@@ -172,7 +174,7 @@ public sealed class Timeline : FrameworkElement
             var (vol, audible) = LaneState(i);
             bool muted = !audible;
             dc.DrawGeometry(muted || vol <= 0 ? WaveMuted : WaveBrush, null, Wave(i, x0, y, inner, vol, muted));
-            var label = new FormattedText(Tracks[i].Title, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, Face, 11, TickBrush, dpi);
+            var label = new FormattedText(Tracks[i].Title, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, LabelFace, 11, TickBrush, dpi);
             dc.DrawText(label, new Point(x0 + 6, y + 2));
             y += LaneH + 4;
         }
@@ -245,7 +247,7 @@ public sealed class Timeline : FrameworkElement
             g.LineTo(new Point(xp, 10), false, false);
         }
         tri.Freeze();
-        dc.DrawGeometry(Brushes.White, null, tri);
+        dc.DrawGeometry(PlayBrush, null, tri);
     }
 
     public static string Format(double t, bool tenths = true)

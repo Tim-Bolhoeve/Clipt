@@ -1,4 +1,8 @@
+<img src="assets/brand/clipt-128.png" width="96" alt="Clipt-logo">
+
 # Clipt
+
+**Clip het.**
 
 Clips maken van je game of bureaublad, zoals ShadowPlay: druk op **Alt+Z** en de laatste 60 seconden (beeld + geluid) staan als clip op je pc. Daarna knippen, bijsnijden, geluid per spoor regelen en exporteren — origineel of als **10 MB-versie** voor Discord.
 
@@ -6,9 +10,11 @@ Clips maken van je game of bureaublad, zoals ShadowPlay: druk op **Alt+Z** en de
 
 1. Download **`Clipt-win-Setup.exe`** bij de [nieuwste release](https://github.com/Tim-Bolhoeve/Clipt/releases/latest).
 2. Start het bestand. Windows kan waarschuwen ("Windows heeft uw pc beschermd") omdat Clipt niet ondertekend is: klik **Meer info → Toch uitvoeren**.
-3. Clipt installeert zich (zonder beheerdersrechten) en opent. Er staat een rode stip in het systeemvak (rechtsonder, eventueel onder het pijltje ^).
+3. Clipt installeert zich (zonder beheerdersrechten) en opent. Het Clipt-icoon staat in het systeemvak (rechtsonder, eventueel onder het pijltje ^).
 
-Clipt start voortaan met Windows mee (uit te zetten in Instellingen) en werkt zichzelf bij: bij een nieuwe versie krijg je een melding met **Update** of **Later**.
+Clipt start voortaan met Windows mee (uit te zetten in Instellingen) en werkt zichzelf bij: als je Clipt opent en er is een nieuwe versie, krijg je een melding met **Update** of **Later**.
+
+**Verwijderen:** Instellingen → Over Clipt → **Clipt verwijderen**, of `Uninstall.exe` in de installatiemap (`%LOCALAPPDATA%\Clipt\current`), of via Windows-instellingen → Apps. Je clips blijven staan.
 
 ## Gebruiken
 

@@ -62,10 +62,10 @@ if (-not $FfmpegDir) {
 }
 if (-not (Get-ChildItem $FfmpegDir -Filter "avcodec-*.dll")) { throw "Geen avcodec-*.dll in $FfmpegDir (shared build nodig)." }
 
-# --- publish both apps into one folder (self-contained: friends need no .NET install) ---
+# --- publish all exes (recorder, window, uninstaller) into one folder (self-contained: friends need no .NET install) ---
 $pub = Join-Path $root "publish\app"
 if (Test-Path $pub) { Remove-Item $pub -Recurse -Force }
-foreach ($p in "Clipt.Recorder", "Clipt") {
+foreach ($p in "Clipt.Recorder", "Clipt", "Clipt.Uninstall") {
     Step "Publish $p $Version"
     & $dotnet publish "src\$p\$p.csproj" -c Release -r win-x64 --self-contained true -p:UseAppHost=true `
         -p:Version=$Version -p:DebugType=none -o $pub -v q -nologo
@@ -106,8 +106,8 @@ if (-not $NoUpload) {
 
 Step "Inpakken met Velopack"
 & $dotnet vpk pack --packId Clipt --packVersion $Version --packDir $pub --mainExe Clipt.Recorder.exe --runtime win-x64 `
-    --packTitle Clipt --packAuthors "Tim" --icon (Join-Path $root "assets\clipt.ico") `
-    --splashImage (Join-Path $root "assets\splash.png") --releaseNotes $notesFile `
+    --packTitle Clipt --packAuthors "Tim" --icon (Join-Path $root "assets\brand\clipt.ico") `
+    --splashImage (Join-Path $root "assets\brand\splash.png") --releaseNotes $notesFile `
     --shortcuts "Desktop,StartMenuRoot" -o $out
 Check "vpk pack"
 

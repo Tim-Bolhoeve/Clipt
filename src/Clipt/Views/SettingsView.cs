@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -93,6 +93,19 @@ public sealed class SettingsView : UserControl
         var autostart = Switch("Clipt starten met Windows", S.StartWithWindows, v => S.StartWithWindows = v);
         autostart.IsEnabled = installed;
         Row(null, autostart);
+        if (installed)
+        {
+            var uninstall = new Button { Content = "Clipt verwijderen", Style = (Style)FindResource("FlareButton") };
+            uninstall.Click += (_, _) =>
+            {
+                var owner = Window.GetWindow(this);
+                if ((owner as MainWindow)?.ExportBusy == true) { MessageBox.Show(owner, "Er loopt nog een export. Wacht tot die klaar is.", "Clipt", MessageBoxButton.OK, MessageBoxImage.Information); return; }
+                if (MessageBox.Show(owner, AppUpdate.UninstallQuestion, "Clipt verwijderen", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+                if (AppUpdate.StartUninstall()) Application.Current.Shutdown();
+                else MessageBox.Show(owner, "Verwijderen lukt niet vanuit deze versie. Gebruik Windows-instellingen → Apps.", "Clipt", MessageBoxButton.OK, MessageBoxImage.Warning);
+            };
+            Row("Verwijderen", uninstall, "Ook te vinden als Uninstall.exe in de installatiemap en onder Windows-instellingen → Apps.");
+        }
 
         Content = new ScrollViewer { Content = new Border { Padding = new Thickness(28, 22, 28, 40), Child = _rows }, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     }

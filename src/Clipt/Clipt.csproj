@@ -4,11 +4,16 @@
     <UseWPF>true</UseWPF>
     <RootNamespace>Clipt</RootNamespace>
     <AssemblyName>Clipt</AssemblyName>
-    <ApplicationIcon>..\..\assets\clipt.ico</ApplicationIcon>
+    <ApplicationIcon>..\..\assets\brand\clipt.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <Using Include="System.IO" />
-    <Resource Include="..\..\assets\clipt.ico" Link="clipt.ico" />
+    <!-- Brand assets (BRAND.md): icon, glyph for the sidebar / empty state, Space Grotesk + its licence. -->
+    <Resource Include="..\..\assets\brand\clipt.ico" Link="clipt.ico" />
+    <Resource Include="..\..\assets\brand\clipt-glyph-64.png" Link="clipt-glyph-64.png" />
+    <Resource Include="..\..\assets\brand\clipt-glyph-256.png" Link="clipt-glyph-256.png" />
+    <Resource Include="..\..\assets\brand\fonts\*.ttf" LinkBase="Fonts" />
+    <None Include="..\..\assets\brand\fonts\OFL.txt" Link="licenses\SpaceGrotesk-OFL.txt" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="..\Clipt.Core\Clipt.Core.csproj" />
   </ItemGroup>
 </Project>

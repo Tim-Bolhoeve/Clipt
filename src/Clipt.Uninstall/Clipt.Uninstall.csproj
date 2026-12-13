@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- "Uninstall.exe" in the install folder: asks, then removes Clipt via Velopack's Update.exe. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>Clipt.Uninstall</RootNamespace>
+    <AssemblyName>Uninstall</AssemblyName>
+    <ApplicationIcon>..\..\assets\brand\clipt.ico</ApplicationIcon>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Clipt.Core\Clipt.Core.csproj" />
+  </ItemGroup>
+</Project>

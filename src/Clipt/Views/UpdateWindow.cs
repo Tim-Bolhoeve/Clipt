@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using Clipt.Core;
@@ -29,12 +29,15 @@ public sealed class UpdateWindow : Window
         Width = 460; SizeToContent = SizeToContent.Height; ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = (Brush)FindResource("Bg");
-        Icon = System.Windows.Media.Imaging.BitmapFrame.Create(new Uri("pack://application:,,,/clipt.ico"));
+        Icon = System.Windows.Media.Imaging.BitmapFrame.Create(Brand.Asset("clipt.ico"));
+        FontFamily = Brand.Ui;
+        Foreground = Brand.Brush("Text");
+        FontSize = 13;
         SourceInitialized += (_, _) => MainWindow.DarkTitleBar(this);
 
         string newV = info.TargetFullRelease.Version.ToString();
         var root = new StackPanel { Margin = new Thickness(22, 18, 22, 18) };
-        root.Children.Add(new TextBlock { Text = "Nieuwe versie beschikbaar", FontSize = 18, FontWeight = FontWeights.SemiBold });
+        root.Children.Add(new TextBlock { Text = "Nieuwe versie beschikbaar", FontFamily = Brand.Display, FontSize = 20, FontWeight = FontWeights.Bold });
         root.Children.Add(new TextBlock
         {
             Text = $"Clipt {newV} (je hebt {AppUpdate.Version})", Foreground = (Brush)FindResource("Dim"), Margin = new Thickness(0, 4, 0, 12),
@@ -43,7 +46,7 @@ public sealed class UpdateWindow : Window
         if (notes.Length > 0)
             root.Children.Add(new Border
             {
-                Background = (Brush)FindResource("Panel"), CornerRadius = new CornerRadius(6), Padding = new Thickness(12, 10, 12, 10), MaxHeight = 220,
+                Background = (Brush)FindResource("Panel"), CornerRadius = new CornerRadius(12), Padding = new Thickness(12, 10, 12, 10), MaxHeight = 220,
                 Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = new TextBlock { Text = PlainNotes(notes), TextWrapping = TextWrapping.Wrap, FontSize = 12 } },
             });
         root.Children.Add(new TextBlock
@@ -74,7 +77,7 @@ public sealed class UpdateWindow : Window
     {
         if (_busy())
         {
-            _status.Foreground = (Brush)FindResource("Accent");
+            _status.Foreground = (Brush)FindResource("Flare");
             _status.Text = "Er loopt nog een export. Wacht tot die klaar is en klik dan op Update.";
             return;
         }
@@ -98,7 +101,7 @@ public sealed class UpdateWindow : Window
             _working = false;
             _update.IsEnabled = _later.IsEnabled = true;
             _progress.Visibility = Visibility.Collapsed;
-            _status.Foreground = (Brush)FindResource("Accent");
+            _status.Foreground = (Brush)FindResource("Flare");
             _status.Text = "Update mislukt: " + e.Message + "\nProbeer het later opnieuw.";
         }
     }

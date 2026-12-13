@@ -67,4 +67,29 @@ public static class AppUpdate
         }
         catch (Exception e) { Log.Warn($"autostart: {e.Message}"); }
     }
+
+    // ---- uninstall (Uninstall.exe in the install folder and the button in Settings) ----
+
+    /// <summary>Velopack's Update.exe, one level above the "current" folder this app runs from.</summary>
+    public static string UpdateExe => Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "Update.exe"));
+
+    public const string UninstallQuestion = "Clipt verwijderen?\n\nJe clips blijven gewoon staan. Clipt sluit af en verdwijnt van deze pc.";
+
+    /// <summary>
+    /// Stops the recorder and starts "Update.exe uninstall" (removes the app, shortcuts and the Apps &amp; features entry).
+    /// The caller must exit right after, so its files can be removed. False when this is not an installed copy.
+    /// </summary>
+    public static bool StartUninstall()
+    {
+        if (!IsInstalled || !File.Exists(UpdateExe)) return false;
+        try
+        {
+            using var ev = EventWaitHandle.OpenExisting(QuitEventName);
+            ev.Set();
+        }
+        catch { } // recorder not running
+        Log.Info("uninstall started");
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(UpdateExe, "uninstall") { UseShellExecute = false });
+        return true;
+    }
 }

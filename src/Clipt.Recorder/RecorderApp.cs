@@ -157,7 +157,7 @@ public sealed unsafe class RecorderApp : IDisposable
 
         _audio.Start();
         _video.Start();
-        _tray.SetTooltip($"Clipt — neemt op ({_video.Width}x{_video.Height}@{_video.Fps}, laatste {_settings.SecondsBack} s)");
+        _tray.SetTooltip($"Clipt — {_settings.Hotkey} om te clippen");
         Log.Info("recording");
         new Thread(() => { Thread.Sleep(5000); LogMemory("5 s after start"); }) { IsBackground = true }.Start();
     }
@@ -211,7 +211,8 @@ public sealed unsafe class RecorderApp : IDisposable
             {
                 _lastClip = path;
                 if (_settings.ClipSound) ClipSound.Play();
-                _tray.Notify("Clip opgeslagen", Path.GetFileName(path) + "\nKlik om te bewerken.");
+                var len = TimeSpan.FromSeconds(_settings.SecondsBack + _settings.SecondsAfter);
+                _tray.Notify("Clip opgeslagen", $"{Path.GetFileName(Path.GetDirectoryName(path))} · {(int)len.TotalMinutes}:{len.Seconds:00} — klik om te bewerken");
                 CheckStorage();
             }),
             err => _tray.Invoke(() => _tray.Notify("Clip mislukt", err, error: true)));

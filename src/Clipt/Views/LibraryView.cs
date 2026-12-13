@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -16,6 +16,7 @@ public sealed class LibraryView : UserControl
     readonly WrapPanel _cards = new();
     readonly ComboBox _filter = new() { MinWidth = 200 };
     readonly TextBlock _empty;
+    readonly FrameworkElement _emptyBox;
     readonly TextBlock _usage = new() { FontSize = 12, Margin = new Thickness(0, 4, 0, 0) };
     readonly TextBox _search = new() { Width = 220, Margin = new Thickness(10, 0, 0, 0), VerticalContentAlignment = VerticalAlignment.Center };
     readonly Dictionary<string, double> _durations = new(StringComparer.OrdinalIgnoreCase);
@@ -38,7 +39,7 @@ public sealed class LibraryView : UserControl
         folderBtn.Click += (_, _) => OpenFolder(App.Settings.ClipsFolder);
         // Search box with a placeholder.
         var searchHost = new Grid { VerticalAlignment = VerticalAlignment.Center };
-        var placeholder = new TextBlock { Text = "Zoeken…", Foreground = (Brush)FindResource("Dim"), Margin = new Thickness(18, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+        var placeholder = new TextBlock { Text = "Zoeken…", Foreground = (Brush)FindResource("Faint"), Margin = new Thickness(18, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
         searchHost.Children.Add(_search);
         searchHost.Children.Add(placeholder);
         _search.TextChanged += (_, _) => { placeholder.Visibility = _search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed; ShowCards(); };
@@ -55,17 +56,20 @@ public sealed class LibraryView : UserControl
         header.Children.Add(titles);
         _filter.SelectionChanged += (_, _) => { if (!_filling) ShowCards(); };
 
-        _empty = new TextBlock
-        {
-            Text = $"Nog geen clips. Druk op {App.Settings.Hotkey} tijdens het gamen om de laatste {App.Settings.SecondsBack} seconden op te slaan.",
-            Foreground = (Brush)FindResource("Dim"), Margin = new Thickness(0, 30, 0, 0), TextWrapping = TextWrapping.Wrap,
-        };
+        // Empty state (BRAND.md §6): glyph 96 px at 30 % + one sentence in Dim.
+        _empty = new TextBlock { Foreground = (Brush)FindResource("Dim"), Margin = new Thickness(0, 16, 0, 0), TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
+        var emptyGlyph = new Image { Source = new System.Windows.Media.Imaging.BitmapImage(Brand.Asset("clipt-glyph-256.png")), Width = 96, Height = 96, Opacity = 0.3 };
+        RenderOptions.SetBitmapScalingMode(emptyGlyph, BitmapScalingMode.HighQuality);
+        var emptyStack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 80, 0, 0), MaxWidth = 420 };
+        emptyStack.Children.Add(emptyGlyph);
+        emptyStack.Children.Add(_empty);
+        _emptyBox = emptyStack;
 
         var root = new DockPanel { Margin = new Thickness(28, 22, 16, 10) };
         DockPanel.SetDock(header, Dock.Top);
         root.Children.Add(header);
         var stack = new StackPanel();
-        stack.Children.Add(_empty);
+        stack.Children.Add(_emptyBox);
         stack.Children.Add(_cards);
         root.Children.Add(new ScrollViewer { Content = stack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         Content = root;
@@ -84,7 +88,7 @@ public sealed class LibraryView : UserControl
         bool over = limit > 0 && total > limit * 1_000_000_000L;
         _usage.Text = $"{_all.Count} clip{(_all.Count == 1 ? "" : "s")} · {ClipStorage.FormatBytes(total)}" + (limit > 0 ? $" van {limit} GB" : "") +
                       (over ? (App.Settings.AutoCleanup ? " — oudste worden opgeruimd" : " — boven de limiet, ruim op") : "");
-        _usage.Foreground = over ? (Brush)FindResource("Accent") : (Brush)FindResource("Dim");
+        _usage.Foreground = over ? (Brush)FindResource("Flare") : (Brush)FindResource("Dim");
 
         // Filter list: all, favourites, then every game folder.
         string? current = _filter.SelectedItem as string;
@@ -115,25 +119,25 @@ public sealed class LibraryView : UserControl
         _cards.Children.Clear();
         foreach (var c in shown) _cards.Children.Add(Card(c));
         _empty.Text = _all.Count == 0
-            ? $"Nog geen clips. Druk op {App.Settings.Hotkey} tijdens het gamen om de laatste {App.Settings.SecondsBack} seconden op te slaan."
-            : "Geen clips gevonden met dit filter.";
-        _empty.Visibility = shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            ? $"Nog geen clips. Druk op {App.Settings.Hotkey} in een game."
+            : "Geen clips met dit filter.";
+        _emptyBox.Visibility = shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     FrameworkElement Card(FileInfo f)
     {
-        var img = new Image { Width = 288, Height = 162, Stretch = Stretch.UniformToFill };
-        var dur = new TextBlock { Foreground = Brushes.White, FontSize = 11, Margin = new Thickness(6, 3, 6, 3) };
+        var img = new Image { Width = 272, Height = 153, Stretch = Stretch.UniformToFill };
+        var dur = new TextBlock { FontFamily = Brand.Mono, FontSize = 11, Margin = new Thickness(6, 2, 6, 2) };
         var durBox = new Border
         {
-            Child = dur, Background = new SolidColorBrush(Color.FromArgb(170, 0, 0, 0)), CornerRadius = new CornerRadius(4),
+            Child = dur, Background = (Brush)FindResource("Scrim"), CornerRadius = new CornerRadius(6),
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(6), Visibility = Visibility.Collapsed,
         };
-        var pic = new Grid { Width = 288, Height = 162, Background = (Brush)FindResource("Panel2"), ClipToBounds = true };
+        var pic = new Grid { Width = 272, Height = 153, Background = (Brush)FindResource("Panel2"), Clip = new RectangleGeometry(new Rect(0, 0, 272, 153), 8, 8) };
         var trash = new Button
         {
-            Content = new TextBlock { Text = "\uE74D", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 14 },
-            Padding = new Thickness(8, 6, 8, 6), Background = new SolidColorBrush(Color.FromArgb(190, 0, 0, 0)), BorderBrush = Brushes.Transparent,
+            Content = new TextBlock { Text = "\uE74D", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 14, Foreground = (Brush)FindResource("Flare") },
+            Style = (Style)FindResource("ScrimButton"),
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(6),
             ToolTip = "Verwijderen", Visibility = Visibility.Collapsed,
         };
@@ -141,10 +145,10 @@ public sealed class LibraryView : UserControl
         trash.MouseLeftButtonUp += (_, e) => e.Handled = true;
         bool fav = IsFav(f);
         var starText = new TextBlock { Text = fav ? "\uE735" : "\uE734", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 14,
-            Foreground = fav ? new SolidColorBrush(Color.FromRgb(0xFF, 0xD3, 0x5C)) : Brushes.White };
+            Foreground = fav ? (Brush)FindResource("Accent") : (Brush)FindResource("Text") };
         var star = new Button
         {
-            Content = starText, Padding = new Thickness(8, 6, 8, 6), Background = new SolidColorBrush(Color.FromArgb(190, 0, 0, 0)), BorderBrush = Brushes.Transparent,
+            Content = starText, Style = (Style)FindResource("ScrimButton"),
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(6),
             ToolTip = fav ? "Favoriet (wordt nooit automatisch opgeruimd)" : "Favoriet maken", Visibility = fav ? Visibility.Visible : Visibility.Collapsed,
         };
@@ -161,11 +165,11 @@ public sealed class LibraryView : UserControl
         pic.Children.Add(trash);
         pic.Children.Add(star);
 
-        var info = new StackPanel { Margin = new Thickness(10, 8, 10, 10) };
+        var info = new StackPanel { Margin = new Thickness(4, 10, 4, 2) };
         info.Children.Add(new TextBlock { Text = f.Directory!.Name, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
         info.Children.Add(new TextBlock
         {
-            Text = $"{f.LastWriteTime:d MMM HH:mm} · {f.Length / 1e6:0.#} MB",
+            Text = $"{f.LastWriteTime:d MMM HH:mm} · {ClipStorage.FormatBytes(f.Length)}",
             Foreground = (Brush)FindResource("Dim"), FontSize = 12, Margin = new Thickness(0, 2, 0, 0),
         });
 
@@ -174,14 +178,15 @@ public sealed class LibraryView : UserControl
         stack.Children.Add(info);
         var card = new Border
         {
-            Child = stack, Width = 288, Margin = new Thickness(0, 0, 14, 14), Background = (Brush)FindResource("Panel"),
-            CornerRadius = new CornerRadius(8), Cursor = Cursors.Hand, ToolTip = f.Name, ClipToBounds = true,
+            Child = stack, Width = 290, Margin = new Thickness(0, 0, 16, 16), Background = (Brush)FindResource("Panel"), Padding = new Thickness(8),
+            BorderBrush = (Brush)FindResource("Panel"), BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12), Cursor = Cursors.Hand, ToolTip = f.Name,
         };
         card.MouseLeftButtonUp += (_, e) => { if (!e.Handled) _open(f.FullName); };
-        card.MouseEnter += (_, _) => { card.Background = (Brush)FindResource("Panel2"); trash.Visibility = star.Visibility = Visibility.Visible; };
+        card.MouseEnter += (_, _) => { card.BorderBrush = (Brush)FindResource("Accent"); trash.Visibility = star.Visibility = Visibility.Visible; };
         card.MouseLeave += (_, _) =>
         {
-            card.Background = (Brush)FindResource("Panel");
+            card.BorderBrush = (Brush)FindResource("Panel");
             trash.Visibility = Visibility.Collapsed;
             if (!fav) star.Visibility = Visibility.Collapsed;
         };

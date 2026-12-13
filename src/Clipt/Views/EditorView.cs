@@ -1,4 +1,4 @@
-using System.Collections.Specialized;
+﻿using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
@@ -20,20 +20,20 @@ public sealed class EditorView : UserControl, IDisposable
 {
     readonly string _path;
     readonly Action _back;
-    readonly Grid _previewHost = new() { Background = Brushes.Black };
+    readonly Grid _previewHost = new() { Background = Brand.Brush("Bg") };
     readonly Image _preview = new() { Stretch = Stretch.Uniform };
     readonly CropOverlay _crop = new();
-    readonly TextBlock _loading = new() { Text = "Clip laden…", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = Brushes.Gray };
+    readonly TextBlock _loading = new() { Text = "Clip laden…", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = Brand.Brush("Dim") };
     readonly Timeline _timeline = new() { Margin = new Thickness(0, 10, 0, 0) };
     readonly Button _play = new() { Content = "▶", Width = 46, FontSize = 15, Padding = new Thickness(0, 6, 0, 6), ToolTip = "Afspelen / pauze (spatie)" };
-    readonly TextBlock _time = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 6, 0), FontFamily = new FontFamily("Consolas") };
+    readonly TextBlock _time = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 6, 0), FontFamily = Brand.Mono };
     readonly TextBlock _sel = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
     readonly Button _cropBtn = Tool("Bijsnijden [C]", "Kader over het beeld slepen; Enter of C = klaar");
     readonly ComboBox _cropPreset = new() { MinWidth = 150, Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
     readonly Button _undoBtn = Glyph("\uE7A7", "Ongedaan maken (Ctrl+Z)"), _redoBtn = Glyph("\uE7A6", "Opnieuw (Ctrl+Y)");
     readonly StackPanel _mixer = new();
     readonly Button _exportOriginal = new() { Content = "Exporteer origineel", Margin = new Thickness(0, 0, 0, 8) };
-    readonly Button _exportSmall = new() { Margin = new Thickness(0, 0, 0, 8) };
+    readonly Button _exportSmall = new() { Margin = new Thickness(0, 0, 0, 8), Style = Brand.Style("AccentButton") };
     readonly TextBlock _smallInfo = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap };
     readonly ProgressBar _progress = new() { Maximum = 1, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 6, 0, 6) };
     readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12 };
@@ -77,7 +77,7 @@ public sealed class EditorView : UserControl, IDisposable
             Text = $"{Path.GetFileName(Path.GetDirectoryName(path))}  ·  {File.GetLastWriteTime(path):d MMM yyyy HH:mm}",
             FontSize = 16, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0),
         };
-        var delete = new Button { Content = "Verwijderen", Padding = new Thickness(10, 5, 10, 5) };
+        var delete = new Button { Content = "Verwijderen", Padding = new Thickness(10, 5, 10, 5), Style = (Style)FindResource("FlareButton") };
         delete.Click += (_, _) => DeleteClip();
         var topBar = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
         DockPanel.SetDock(delete, Dock.Right);
@@ -90,13 +90,14 @@ public sealed class EditorView : UserControl, IDisposable
         _previewHost.Children.Add(_preview);
         _previewHost.Children.Add(_crop);
         _previewHost.Children.Add(_loading);
-        var previewBorder = new Border { Child = _previewHost, CornerRadius = new CornerRadius(6), ClipToBounds = true, Background = Brushes.Black };
+        var previewBorder = new Border { Child = _previewHost, CornerRadius = new CornerRadius(12), ClipToBounds = true, Background = (Brush)FindResource("Bg") };
 
         // Tool row
         var setIn = Tool("Start hier [I]", "Begin van de clip op de afspeelkop");
         var setOut = Tool("Einde hier [O]", "Einde van de clip op de afspeelkop");
         var split = Tool("Knip [S]", "Knip op de afspeelkop");
         var remove = Tool("Stuk weg/terug [Del]", "Het geselecteerde stuk (klik erop in de tijdlijn) eruit halen of terugzetten");
+        split.Style = remove.Style = (Style)FindResource("FlareButton"); // cutting = Flare (BRAND.md §3)
         var reset = Tool("Herstel alles", "Hele clip, geen knippen/bijsnijden, volumes 100%");
         _play.Click += (_, _) => TogglePlay();
         setIn.Click += (_, _) => SetIn();
@@ -167,7 +168,7 @@ public sealed class EditorView : UserControl, IDisposable
         var s = new StackPanel();
         s.Children.Add(new TextBlock { Text = title, Style = (Style)FindResource("H2"), Margin = new Thickness(0, 0, 0, 8) });
         s.Children.Add(content);
-        return new Border { Child = s, Background = (Brush)FindResource("Panel"), CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 12, 14, 12) };
+        return new Border { Child = s, Background = (Brush)FindResource("Panel"), CornerRadius = new CornerRadius(12), Padding = new Thickness(16, 12, 16, 12) };
     }
 
     async Task LoadAsync()
@@ -285,8 +286,11 @@ public sealed class EditorView : UserControl, IDisposable
         _smallInfo.Text = text;
         _exportSmall.IsEnabled = !plan.TooLong && !Busy && _player != null;
         string size = _edit.Crop != null ? $"  ·  {w}×{h}" : "";
-        _sel.Text = $"Lengte {Timeline.Format(len)}{size}";
-        _sel.Foreground = (Brush)FindResource("Dim");
+        // Selection length is a standout number: Space Grotesk (BRAND.md §4).
+        _sel.Inlines.Clear();
+        _sel.Inlines.Add(new System.Windows.Documents.Run("Lengte ") { Foreground = (Brush)FindResource("Dim") });
+        _sel.Inlines.Add(new System.Windows.Documents.Run(Timeline.Format(len)) { FontFamily = Brand.Display, FontWeight = FontWeights.SemiBold, FontSize = 15 });
+        if (size.Length > 0) _sel.Inlines.Add(new System.Windows.Documents.Run(size) { Foreground = (Brush)FindResource("Dim") });
         _undoBtn.IsEnabled = _undo.Count > 0 || _commitTimer.IsEnabled;
         _redoBtn.IsEnabled = _redo.Count > 0;
         UpdateTime();
@@ -352,9 +356,9 @@ public sealed class EditorView : UserControl, IDisposable
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(52) });
             var on = new CheckBox { Content = tracks[i].Title, IsChecked = !_edit!.Muted[i], Style = (Style)FindResource("Switch"), ToolTip = "Spoor aan/uit" };
             var solo = new Button { Content = "S", Width = 28, Padding = new Thickness(0, 3, 0, 3), Margin = new Thickness(12, 0, 0, 0), ToolTip = "Solo: alleen dit spoor horen" };
-            void ShowSolo() => solo.Background = _edit!.Solo[idx] ? (Brush)FindResource("Accent") : (Brush)FindResource("Panel2");
+            void ShowSolo() { if (_edit!.Solo[idx]) solo.Style = (Style)FindResource("ActiveButton"); else solo.ClearValue(StyleProperty); }
             ShowSolo();
-            var slider = new Slider { Minimum = 0, Maximum = 200, Value = _edit.Volumes[i] * 100, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 10, 0), ToolTip = "Rechtsklik = 100%", IsMoveToPointEnabled = true };
+            var slider = new Slider { Minimum = 0, Maximum = 200, Value = _edit.Volumes[i] * 100, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 10, 0), ToolTip = "Rechtsklik = 100%", IsMoveToPointEnabled = true, Foreground = (Brush)FindResource("Tide") };
             var pct = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Right };
             void Show() => pct.Text = $"{slider.Value:0}%";
             Show();
@@ -473,7 +477,7 @@ public sealed class EditorView : UserControl, IDisposable
     void UpdateCropButton()
     {
         _cropBtn.Content = _crop.Editing ? "Klaar [C]" : "Bijsnijden [C]";
-        if (_crop.Editing) _cropBtn.Style = (Style)FindResource("AccentButton");
+        if (_crop.Editing) _cropBtn.Style = (Style)FindResource("ActiveButton"); // the Volt surface is reserved for the export button
         else _cropBtn.ClearValue(StyleProperty); // back to the theme's implicit button style
         _cropBtn.Padding = new Thickness(10, 5, 10, 5);
         _cropBtn.Margin = new Thickness(0, 0, 4, 4);
@@ -640,7 +644,7 @@ public sealed class EditorView : UserControl, IDisposable
         catch (Exception e)
         {
             Log.Error("export", e);
-            _status.Foreground = (Brush)FindResource("Accent");
+            _status.Foreground = (Brush)FindResource("Flare");
             _status.Text = e.Message;
         }
         finally

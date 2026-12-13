@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
 
@@ -32,11 +32,11 @@ public sealed class CropOverlay : FrameworkElement
     Point _start;
     Rect _startRect;
 
-    static readonly Brush DimEdit = Frozen(Color.FromArgb(140, 0, 0, 0));
-    static readonly Brush DimView = Frozen(Color.FromArgb(215, 12, 12, 14));
-    static readonly Pen Border = new(Frozen(Colors.White), 1.5);
-    static readonly Pen Thirds = new(Frozen(Color.FromArgb(90, 255, 255, 255)), 1);
-    static Brush Frozen(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
+    static readonly Brush DimEdit = Brand.Frozen("Ink950", 0.55);
+    static readonly Brush DimView = Brand.Frozen("Ink950", 0.85);
+    static readonly Pen Border = Brand.Pen("Mist", 1.5);
+    static readonly Pen Thirds = Brand.Pen("Mist", 1, 0.35);
+    static readonly Brush HandleBrush = Brand.Frozen("Mist");
 
     public CropOverlay()
     {
@@ -95,10 +95,10 @@ public sealed class CropOverlay : FrameworkElement
         }
         dc.DrawRectangle(null, Border, r);
         foreach (var p in new[] { r.TopLeft, r.TopRight, r.BottomLeft, r.BottomRight })
-            dc.DrawRectangle(Brushes.White, null, new Rect(p.X - Handle / 2, p.Y - Handle / 2, Handle, Handle));
+            dc.DrawRectangle(HandleBrush, null, new Rect(p.X - Handle / 2, p.Y - Handle / 2, Handle, Handle));
         if (Aspect == null)
             foreach (var p in new[] { new Point(r.Left, r.Top + r.Height / 2), new Point(r.Right, r.Top + r.Height / 2), new Point(r.Left + r.Width / 2, r.Top), new Point(r.Left + r.Width / 2, r.Bottom) })
-                dc.DrawRectangle(Brushes.White, null, new Rect(p.X - Handle / 3, p.Y - Handle / 3, Handle / 1.5, Handle / 1.5));
+                dc.DrawRectangle(HandleBrush, null, new Rect(p.X - Handle / 3, p.Y - Handle / 3, Handle / 1.5, Handle / 1.5));
     }
 
     Part HitTest(Point p)

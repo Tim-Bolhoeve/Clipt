@@ -1,4 +1,4 @@
-using Clipt.Core;
+﻿using Clipt.Core;
 using Clipt.Core.Audio;
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
@@ -229,10 +229,10 @@ public readonly record struct HotkeyDef(uint Modifiers, uint Key, string Text)
     }
 }
 
-/// <summary>Builds the tray icon in code (small red "record" dot) so no resources are needed yet.</summary>
+/// <summary>Tray icon: clipt.ico (assets/brand), with a generated Flare dot as fallback.</summary>
 static class Icons
 {
-    /// <summary>The app icon (clipt.ico next to the program) at tray size; the generated red dot if that file is missing.</summary>
+    /// <summary>The app icon (clipt.ico next to the program) at tray size; the generated dot if that file is missing.</summary>
     public static IntPtr Load()
     {
         string file = Path.Combine(AppContext.BaseDirectory, "clipt.ico");
@@ -255,7 +255,7 @@ static class Icons
             double dx = x - 15.5, dy = y - 15.5, d = Math.Sqrt(dx * dx + dy * dy);
             double a = Math.Clamp(13.5 - d, 0, 1);           // filled circle, anti-aliased edge
             double ring = Math.Clamp(1 - Math.Abs(d - 13.5) * 1.2, 0, 1);
-            int r = (int)(230 * a + 40 * ring), g = (int)(45 * a + 40 * ring), b = (int)(55 * a + 40 * ring);
+            int r = (int)(255 * a + 40 * ring), g = (int)(79 * a + 40 * ring), b = (int)(123 * a + 40 * ring); // Flare #FF4F7B
             int alpha = (int)(255 * Math.Max(a, ring));
             argb[y * S + x] = (alpha << 24) | (Math.Min(r, 255) << 16) | (Math.Min(g, 255) << 8) | Math.Min(b, 255);
         }

@@ -141,6 +141,7 @@ public sealed unsafe class RecorderApp : IDisposable
 
         // Keep a little more than the longest possible clip.
         RemoveOldBuffer();
+        ClipStorage.MigrateOldFolder(_settings.OldClipsFolder, _settings.ClipsFolder);
         _ring = new SegmentRing(Settings.BufferFolder, _settings.SecondsBack + _settings.SecondsAfter + 10);
         _ring.AddStream(_video.Encoder.Context);
         var tracks = _audio.Tracks;

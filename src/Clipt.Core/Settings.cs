@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Clipt.Core;
@@ -6,7 +6,8 @@ namespace Clipt.Core;
 /// <summary>User settings, stored as JSON in %APPDATA%\Clipt\settings.json. Defaults follow PLAN.md section 6.</summary>
 public sealed class Settings
 {
-    public string MainFolder { get; set; } = @"C:\Clipt";
+    /// <summary>Folder the user picks; Clipt writes into its own subfolders there ("Clipt", "Clipt exports").</summary>
+    public string MainFolder { get; set; } = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
     /// <summary>"primary" or a DXGI device name such as \\.\DISPLAY2.</summary>
     public string Monitor { get; set; } = "primary";
     public int Height { get; set; } = 1080;
@@ -40,12 +41,15 @@ public sealed class Settings
     /// <summary>Extra process names (without .exe) left out of the desktop track. UI for this comes after v1.</summary>
     public List<string> ExcludedApps { get; set; } = new();
 
-    [JsonIgnore] public string ClipsFolder => Path.Combine(MainFolder, "clips");
+    /// <summary>Named after the app (not "clips") so it never mixes with a folder the user already has.</summary>
+    [JsonIgnore] public string ClipsFolder => Path.Combine(MainFolder, "Clipt");
+    /// <summary>Clips folder before 0.5.2; recognised clips are moved to <see cref="ClipsFolder"/> on start.</summary>
+    [JsonIgnore] public string OldClipsFolder => Path.Combine(MainFolder, "clips");
     /// <summary>Rolling recording buffer: local app data (hidden, not roaming), out of sight of the user.</summary>
     [JsonIgnore] public static string BufferFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Clipt", "buffer");
     /// <summary>Where the buffer lived before 0.5.1 (inside the main folder); cleaned up on start.</summary>
     [JsonIgnore] public string OldBufferFolder => Path.Combine(MainFolder, "buffer");
-    [JsonIgnore] public string ExportsFolder => Path.Combine(MainFolder, "exports");
+    [JsonIgnore] public string ExportsFolder => Path.Combine(MainFolder, "Clipt exports");
 
     public static string AppDataFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Clipt");
     public static string DefaultPath => Path.Combine(AppDataFolder, "settings.json");

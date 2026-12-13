@@ -1,4 +1,5 @@
-using System.Text.Json;
+﻿using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace Clipt.Core;
 
@@ -9,6 +10,55 @@ namespace Clipt.Core;
 public static class ClipStorage
 {
     static readonly object Lock = new();
+
+    /// <summary>"&lt;Game&gt; yyyy-MM-dd HH-mm-ss[ (n)].mp4", plus its ".mp4.json" edit file: the names Clipt gives its clips.</summary>
+    static readonly Regex ClipName = new(@"^.+ \d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}( \(\d+\))?\.mp4(\.json)?$", RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// Moves clips from the old "clips" folder (before 0.5.2) into the new clips folder. Only game folders that hold
+    /// nothing but Clipt's own clip files are moved, so a "clips" folder of the user's own is never touched.
+    /// </summary>
+    public static void MigrateOldFolder(string oldFolder, string newFolder)
+    {
+        if (!Directory.Exists(oldFolder) || string.Equals(Path.GetFullPath(oldFolder), Path.GetFullPath(newFolder), StringComparison.OrdinalIgnoreCase)) return;
+        lock (Lock)
+        {
+            try
+            {
+                int moved = 0;
+                foreach (var dir in Directory.GetDirectories(oldFolder))
+                {
+                    if (Path.GetFileName(dir) == ".clipt") continue;
+                    if (Directory.GetDirectories(dir).Length > 0) continue;
+                    var files = Directory.GetFiles(dir);
+                    if (files.Length == 0 || !files.All(f => ClipName.IsMatch(Path.GetFileName(f)))) continue;
+                    string target = Path.Combine(newFolder, Path.GetFileName(dir));
+                    Directory.CreateDirectory(target);
+                    foreach (var f in files)
+                    {
+                        string to = Path.Combine(target, Path.GetFileName(f));
+                        if (File.Exists(to)) continue;
+                        File.Move(f, to);
+                        moved++;
+                    }
+                    if (!Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir);
+                }
+                // Favourites are relative paths, so they stay valid after the move.
+                string oldFav = FavFile(oldFolder), newFav = FavFile(newFolder);
+                if (File.Exists(oldFav) && !File.Exists(newFav))
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(newFav)!);
+                    File.Move(oldFav, newFav);
+                    File.SetAttributes(Path.GetDirectoryName(newFav)!, FileAttributes.Directory | FileAttributes.Hidden);
+                    var hidden = Path.GetDirectoryName(oldFav)!;
+                    if (!Directory.EnumerateFileSystemEntries(hidden).Any()) Directory.Delete(hidden);
+                }
+                if (!Directory.EnumerateFileSystemEntries(oldFolder).Any()) Directory.Delete(oldFolder);
+                if (moved > 0) Log.Info($"moved {moved} files from {oldFolder} to {newFolder}");
+            }
+            catch (Exception e) { Log.Warn($"old clips folder: {e.Message}"); }
+        }
+    }
 
     static string FavFile(string clipsFolder) => Path.Combine(clipsFolder, ".clipt", "favorites.json");
 

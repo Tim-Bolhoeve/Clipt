@@ -8,7 +8,7 @@ using Clipt.Recorder.Win32;
 namespace Clipt.Recorder.Clips;
 
 /// <summary>
-/// Turns the last N seconds of the ring into C:\Clipt\clips\&lt;Game&gt;\&lt;Game&gt; yyyy-MM-dd HH-mm-ss.mp4.
+/// Turns the last N seconds of the ring into &lt;main folder&gt;\Clipt\&lt;Game&gt;\&lt;Game&gt; yyyy-MM-dd HH-mm-ss.mp4.
 /// Segments are byte-concatenated (one continuous TS stream), then ffmpeg stream-copies video and the
 /// separate audio tracks and adds a mixed track first (the one every player/Discord plays).
 /// </summary>

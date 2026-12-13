@@ -341,6 +341,10 @@ Open: installer is niet ondertekend (SmartScreen-waarschuwing bij vrienden); FFm
 
 **Na v0.5.0 (2026-12-13):** de ringbuffer staat niet meer in `<hoofdmap>\buffer` maar in `%LOCALAPPDATA%\Clipt\buffer` (verborgen, lokaal, voor alle gebruikers); de recorder ruimt de oude map bij het starten op (alleen eigen `seg_*.ts`/`clip_*.ts`, daarna de map als die leeg is). Bij verwijderen van Clipt gaat de buffer mee weg.
 
+**Voor 0.5.2 (2026-12-13):**
+- Clips staan in `<hoofdmap>\Clipt` (was `clips`, kon botsen met een eigen map van de gebruiker); exports starten in `<hoofdmap>\Clipt exports`; standaard-hoofdmap = Video's van de gebruiker (was `C:\Clipt`). De recorder verhuist bij het starten oude clips uit `<hoofdmap>\clips`: alleen gamemappen met uitsluitend Clipt-bestandsnamen (+ favorieten), eigen bestanden blijven staan.
+- Update-popup: het venster (Clipt.exe) riep `VelopackApp.Build().Run()` niet aan, waardoor de check daar stil faalde (0.5.0/0.5.1 kunnen zichzelf dus niet bijwerken → eenmalig handmatig installeren). De popup komt nu alléén als iemand het venster opent; de recorder checkt niet meer op de achtergrond.
+
 ## 9. Risico's / te verifiëren in fase 0
 - ~~Process loopback op Win10 22H2~~ ✅ werkt, en vangt apps ongeacht hun uitvoerapparaat (fase 0).
 - `Alt+Z` vs. NVIDIA-overlay: wie wint als beide actief zijn, en is het conflict betrouwbaar te detecteren?

@@ -117,15 +117,17 @@ public sealed class Timeline : FrameworkElement
 
     // Three layers so dragging and playback only redraw what changes:
     // _base = background, ruler, thumbnails, waveforms (cached per lane); _trim = dimming + handles; _head = playhead.
-    readonly DrawingVisual _base = new(), _trim = new(), _head = new();
+    readonly DrawingVisual _base = new(), _waves = new(), _trim = new(), _head = new();
     readonly Dictionary<int, (double inner, float vol, bool muted, StreamGeometry geo)> _waveCache = new();
 
-    protected override int VisualChildrenCount => 3;
-    protected override Visual GetVisualChild(int index) => index switch { 0 => _base, 1 => _trim, _ => _head };
+    protected override int VisualChildrenCount => 4;
+    protected override Visual GetVisualChild(int index) => index switch { 0 => _base, 1 => _waves, 2 => _trim, _ => _head };
 
     /// <summary>Redraws everything (size, thumbnails, volumes or tracks changed).</summary>
-    public void Redraw() { DrawBase(); DrawTrim(); DrawHead(); }
+    public void Redraw() { DrawBase(); DrawWaves(); DrawTrim(); DrawHead(); }
     public void RedrawTrim() => DrawTrim();
+    /// <summary>Only the waveform lanes (volume/mute changed): leaves the ruler and thumbnails alone.</summary>
+    public void RedrawWaves() => DrawWaves();
 
     protected override void OnRenderSizeChanged(SizeChangedInfo info)
     {
@@ -172,8 +174,14 @@ public sealed class Timeline : FrameworkElement
             }
             dc.Pop();
         }
+    }
 
-        // Waveform lanes.
+    void DrawWaves()
+    {
+        using var dc = _waves.RenderOpen();
+        if (ActualWidth <= 0) return;
+        double x0 = X(0), inner = X(Duration) - x0;
+        double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
         double y = Ruler + StripH + 4;
         for (int i = 0; i < Tracks.Count; i++)
         {

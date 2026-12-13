@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Media;
@@ -407,7 +407,8 @@ public sealed class ClipPlayer : IDisposable
             if (_showPending) return;
             _showPending = true;
         }
-        Application.Current?.Dispatcher.BeginInvoke(() =>
+        // Input priority, not Normal: while scrubbing, a steady stream of frames must not starve mouse input.
+        Application.Current?.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () =>
         {
             lock (_showLock)
             {

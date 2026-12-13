@@ -52,7 +52,7 @@ public sealed class EditorView : UserControl, IDisposable
     CancellationTokenSource? _exportCts;
     readonly CancellationTokenSource _loadCts = new();
     string? _lastExport;
-    bool _disposed, _syncing;
+    bool _disposed, _syncing, _dirty, _dirtyWaves;
     double? _selT; // time the user clicked: the piece around it is "selected" for the cut tool
 
     // Undo: _committed is the saved state; changes are committed 400 ms after the last one (one step per drag).
@@ -157,14 +157,14 @@ public sealed class EditorView : UserControl, IDisposable
                 if (Math.Abs(b - old) < 1e-4) b = now;
                 _selT = (a + b) / 2;
             }
-            EditChanged();
+            QueueEditChanged();
         };
         _timeline.RightClicked += ShowTimelineMenu;
         _timeline.TrimChanged += () =>
         {
             if (_edit == null) return;
             _edit.In = _timeline.In; _edit.Out = _timeline.Out;
-            EditChanged();
+            QueueEditChanged();
         };
         _timeline.LaneState = i => _edit == null ? (1f, true) : (_edit.Volumes[i], _edit.Audible(i));
         Loaded += (_, _) => { var w = Window.GetWindow(this); if (w != null) w.PreviewKeyDown += OnKey; CompositionTarget.Rendering += OnFrame; };
@@ -221,6 +221,7 @@ public sealed class EditorView : UserControl, IDisposable
             BuildMixer();
             SetEnabled(true);
             EditChanged(save: false, waves: true);
+            _timeline.Redraw();
             Focus();
             Log.Info($"editor opened {_path} ({info.Width}x{info.Height}@{info.Fps:0.##}, {info.Duration:0.0}s, {tracks.Count} tracks)");
 
@@ -281,9 +282,12 @@ public sealed class EditorView : UserControl, IDisposable
     void EditChanged(bool save = true, bool waves = false)
     {
         if (_info == null || _edit == null) return;
+        _dirty = false;
+        waves |= _dirtyWaves;
+        _dirtyWaves = false;
         SyncAll();
         if (save) { _commitTimer.Stop(); _commitTimer.Start(); }
-        if (waves) _timeline.Redraw();
+        if (waves) _timeline.RedrawWaves();
         UpdateLabels();
     }
 
@@ -383,7 +387,7 @@ public sealed class EditorView : UserControl, IDisposable
             Show();
             on.Click += (_, _) => { _edit!.Muted[idx] = on.IsChecked != true; EditChanged(waves: true); Commit(); };
             solo.Click += (_, _) => { _edit!.Solo[idx] = !_edit.Solo[idx]; ShowSolo(); EditChanged(waves: true); Commit(); };
-            slider.ValueChanged += (_, _) => { _edit!.Volumes[idx] = (float)(slider.Value / 100); Show(); EditChanged(waves: true); };
+            slider.ValueChanged += (_, _) => { _edit!.Volumes[idx] = (float)(slider.Value / 100); Show(); QueueEditChanged(waves: true); };
             slider.MouseRightButtonUp += (_, e) => { slider.Value = 100; e.Handled = true; };
             Grid.SetColumn(solo, 1); Grid.SetColumn(slider, 2); Grid.SetColumn(pct, 3);
             row.Children.Add(on); row.Children.Add(solo); row.Children.Add(slider); row.Children.Add(pct);
@@ -591,8 +595,20 @@ public sealed class EditorView : UserControl, IDisposable
         e.Handled = true;
     }
 
+    /// <summary>
+    /// For drags (trim handles, cut lines, volume sliders): the edit itself is already updated,
+    /// the heavier sync (player, labels, waveforms) runs at most once per rendered frame.
+    /// </summary>
+    void QueueEditChanged(bool waves = false)
+    {
+        _dirty = true;
+        _dirtyWaves |= waves;
+        _commitTimer.Stop(); _commitTimer.Start();
+    }
+
     void OnFrame(object? sender, EventArgs e)
     {
+        if (_dirty) EditChanged(save: false);
         if (_player is not { Playing: true }) return;
         _timeline.Position = _player.Position;
         UpdateTime();

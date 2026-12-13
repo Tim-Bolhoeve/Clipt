@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Clipt.Core;
 using Clipt.Recorder.Audio;
@@ -32,8 +32,6 @@ public sealed unsafe class RecorderApp : IDisposable
     /// <summary>Set when Velopack restarted us after an update: the new version.</summary>
     public string? UpdatedTo { get; init; }
 
-    volatile bool _closing;
-    string? _offeredUpdate;
 
     public RecorderApp(Settings settings, string settingsPath)
     {
@@ -69,7 +67,6 @@ public sealed unsafe class RecorderApp : IDisposable
             AppUpdate.SetAutostart(_settings.StartWithWindows);
             if (UpdatedTo != null) _tray.Notify("Clipt bijgewerkt", $"Je hebt nu versie {UpdatedTo}.");
             if (FirstRun || OpenWindow) OpenUi(null);
-            new Thread(UpdateLoop) { IsBackground = true, Name = "update-check" }.Start();
         }
         new Thread(WaitForQuitSignal) { IsBackground = true, Name = "quit-signal" }.Start();
 
@@ -85,7 +82,6 @@ public sealed unsafe class RecorderApp : IDisposable
             }) { IsBackground = true }.Start();
 
         _tray.Run();
-        _closing = true;
         return 0;
     }
 
@@ -100,30 +96,6 @@ public sealed unsafe class RecorderApp : IDisposable
             _tray.Invoke(_tray.Close);
         }
         catch (Exception e) { Log.Warn($"quit signal: {e.Message}"); }
-    }
-
-    /// <summary>
-    /// Shortly after start and then daily: is there a newer release? Then wait until no fullscreen game/app
-    /// and no clip being saved, and open the update popup in the window process (once per version per session).
-    /// </summary>
-    void UpdateLoop()
-    {
-        Thread.Sleep(TimeSpan.FromSeconds(20));
-        while (!_closing)
-        {
-            var info = AppUpdate.CheckAsync().GetAwaiter().GetResult();
-            string? v = info?.TargetFullRelease.Version.ToString();
-            if (v != null && v != _offeredUpdate)
-            {
-                Log.Info($"update available: {v}");
-                while (!_closing && (AppUpdate.UserBusy() || GameDetector.CurrentName() != GameDetector.Desktop || _saver?.Busy == true))
-                    Thread.Sleep(TimeSpan.FromSeconds(30));
-                if (_closing) return;
-                _offeredUpdate = v;
-                _tray.Invoke(() => OpenUi(null, "--update"));
-            }
-            for (int i = 0; i < 24 * 60 && !_closing; i++) Thread.Sleep(TimeSpan.FromMinutes(1));
-        }
     }
 
     void RegisterHotkey()

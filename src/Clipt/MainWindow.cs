@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
@@ -95,7 +95,6 @@ public sealed class MainWindow : Window
 
     public void HandleArgs(string[] args, bool activate = false)
     {
-        if (args.Contains("--update")) _ = App.ShowUpdateAsync(manual: false);
         for (int i = 0; i < args.Length; i++)
         {
             if (args[i] == "--open" && i + 1 < args.Length && File.Exists(args[i + 1])) OpenClip(args[++i]);

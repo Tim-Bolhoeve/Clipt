@@ -1,5 +1,4 @@
-using System.Reflection;
-using System.Runtime.InteropServices;
+﻿using System.Reflection;
 using Microsoft.Win32;
 using Velopack;
 using Velopack.Sources;
@@ -67,16 +66,5 @@ public static class AppUpdate
             else if (k.GetValue("Clipt") != null) k.DeleteValue("Clipt", false);
         }
         catch (Exception e) { Log.Warn($"autostart: {e.Message}"); }
-    }
-
-    // ---- is the user busy? (no update popup during a fullscreen game or presentation) ----
-
-    [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
-
-    /// <summary>True while a fullscreen app / D3D game / presentation runs (QUNS_BUSY, RUNNING_D3D_FULL_SCREEN, PRESENTATION_MODE).</summary>
-    public static bool UserBusy()
-    {
-        try { return SHQueryUserNotificationState(out int s) == 0 && s is 2 or 3 or 4; }
-        catch { return false; }
     }
 }

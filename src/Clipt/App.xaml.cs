@@ -66,14 +66,6 @@ public partial class App : Application
             return;
         }
 
-        if (e.Args.Length == 1 && e.Args[0] == "--update")
-        {
-            // Started by the recorder only to offer an update: no main window, just the popup.
-            _ = ShowUpdateAsync(manual: false, shutdownIfNone: true);
-            new Thread(ListenPipe) { IsBackground = true, Name = "ui-pipe" }.Start();
-            return;
-        }
-
         var win = new MainWindow();
         MainWindow = win;
         if (e.Args is ["--smoke", var smokeClip, var png, ..])
@@ -88,8 +80,8 @@ public partial class App : Application
         }
         win.Show();
         win.HandleArgs(e.Args);
-        // Offer an update right when the window opens (the recorder only does this later, for autostarts).
-        if (!e.Args.Contains("--update")) _ = ShowUpdateAsync(manual: false);
+        // Updates are only offered when someone opens the window on purpose, never in the background.
+        _ = ShowUpdateAsync(manual: false);
         new Thread(ListenPipe) { IsBackground = true, Name = "ui-pipe" }.Start();
     }
 
@@ -192,24 +184,19 @@ public partial class App : Application
     /// <summary>Checks GitHub and shows the update popup (owned by the main window when that is open).</summary>
     static string? _autoOffered;
 
-    public static async Task ShowUpdateAsync(bool manual, bool shutdownIfNone = false)
+    public static async Task ShowUpdateAsync(bool manual)
     {
         var info = await AppUpdate.CheckAsync();
         var app = (App)Current;
         if (info == null)
         {
             if (manual) MessageBox.Show(app.MainWindow!, $"Je hebt de nieuwste versie ({AppUpdate.Version}).", "Clipt", MessageBoxButton.OK, MessageBoxImage.Information);
-            if (shutdownIfNone && app.MainWindow == null) app.Shutdown();
             return;
         }
         if (app.Windows.OfType<Views.UpdateWindow>().FirstOrDefault() is { } open) { open.Activate(); return; }
-        // Automatic offers: once per version per session (also when the recorder asks again after "Later").
+        // Automatic offers: once per version per window session (so "Later" sticks until Clipt is reopened).
         string version = info.TargetFullRelease.Version.ToString();
-        if (!manual && version == _autoOffered)
-        {
-            if (shutdownIfNone && app.MainWindow == null) app.Shutdown();
-            return;
-        }
+        if (!manual && version == _autoOffered) return;
         if (!manual) _autoOffered = version;
         var w = new Views.UpdateWindow(info, () => (app.MainWindow as MainWindow)?.ExportBusy == true);
         if (app.MainWindow is MainWindow main && main.IsVisible) w.Owner = main;

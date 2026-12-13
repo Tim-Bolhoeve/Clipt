@@ -337,7 +337,7 @@ Nog niet getest: ster/zoeken met de muis, de melding van de recorder bij een vol
 - `README.md` met installatie-uitleg voor vrienden.
 
 Getest door Claude: gepubliceerde (self-contained) app draait zonder PATH met de meegeleverde FFmpeg (alle exports + recorder-clip), proefinstaller gebouwd. **Niet** getest: installeren, de update-popup en de update zelf — daarvoor zijn echte releases nodig (0.5.0 installeren, daarna 0.5.1 uitbrengen).
-Open: installer is niet ondertekend (SmartScreen-waarschuwing bij vrienden, alleen bij de eerste installatie; besluit 2026-12-13: zo laten zolang Clipt voor vrienden is — later OV-certificaat, of Azure Artifact Signing als organisatie); FFmpeg-bundel is groot (full build, ~235 MB aan DLL's) — kleiner kan met een eigen/lichtere FFmpeg-build.
+Open: installer is niet ondertekend (SmartScreen-waarschuwing bij vrienden, alleen bij de eerste installatie; besluit 2026-12-13: blijft ongetekend — Clipt moet volledig gratis blijven, dus geen betaald certificaat of signing-dienst); FFmpeg-bundel is groot (full build, ~235 MB aan DLL's) — kleiner kan met een eigen/lichtere FFmpeg-build.
 
 **Na v0.5.0 (2026-12-13):** de ringbuffer staat niet meer in `<hoofdmap>\buffer` maar in `%LOCALAPPDATA%\Clipt\buffer` (verborgen, lokaal, voor alle gebruikers); de recorder ruimt de oude map bij het starten op (alleen eigen `seg_*.ts`/`clip_*.ts`, daarna de map als die leeg is). Bij verwijderen van Clipt gaat de buffer mee weg.
 

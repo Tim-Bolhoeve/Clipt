@@ -1,36 +1,37 @@
-<img src="assets/brand/clipt-128.png" width="96" alt="Clipt-logo">
+<img src="assets/brand/clipt-128.png" width="96" alt="Clipt logo">
 
 # Clipt
 
-**Clip het.**
+**Clip it.**
 
-Clips maken van je game of bureaublad, zoals ShadowPlay: druk op **Alt+Z** en de laatste 60 seconden (beeld + geluid) staan als clip op je pc. Daarna knippen, bijsnijden, geluid per spoor regelen en exporteren — origineel of als **10 MB-versie** voor Discord.
+Clip your game or desktop, like ShadowPlay: press **Alt+Z** and the last 60 seconds (video + sound) are saved as a clip on your PC. Then trim, cut, crop, set the volume per track and export — as the original or as a **10 MB version** for Discord.
 
-## Installeren
+## Install
 
-1. Download **`Clipt-win-Setup.exe`** bij de [nieuwste release](https://github.com/Tim-Bolhoeve/Clipt/releases/latest).
-2. Start het bestand. Windows kan waarschuwen ("Windows heeft uw pc beschermd") omdat Clipt niet ondertekend is: klik **Meer info → Toch uitvoeren**.
-3. Clipt installeert zich (zonder beheerdersrechten) en opent. Het Clipt-icoon staat in het systeemvak (rechtsonder, eventueel onder het pijltje ^).
+1. Download **`Clipt-win-Setup.exe`** from the [latest release](https://github.com/Tim-Bolhoeve/Clipt/releases/latest).
+2. Run it. Windows may warn you ("Windows protected your PC") because Clipt isn't signed: click **More info → Run anyway**. You only see this once; updates don't show it.
+3. Clipt installs itself (no admin rights needed) and opens. The Clipt icon sits in the system tray (bottom right, maybe under the ^ arrow).
 
-Clipt start voortaan met Windows mee (uit te zetten in Instellingen) en werkt zichzelf bij: als je Clipt opent en er is een nieuwe versie, krijg je een melding met **Update** of **Later**.
+From then on Clipt starts with Windows (you can turn that off in Settings) and keeps itself up to date: when you open Clipt and there's a new version, you get a popup with **Update** or **Later**.
 
-**Verwijderen:** Instellingen → Over Clipt → **Clipt verwijderen**, of `Uninstall.exe` in de installatiemap (`%LOCALAPPDATA%\Clipt\current`), of via Windows-instellingen → Apps. Je clips blijven staan.
+**Uninstall:** Settings → About Clipt → **Uninstall Clipt**, or `Uninstall.exe` in the install folder (`%LOCALAPPDATA%\Clipt\current`), or Windows Settings → Apps. Your clips stay.
 
-## Gebruiken
+## Use
 
-- **Alt+Z** — clip opslaan (laatste 60 s; instelbaar). Klik op de melding om hem te bewerken.
-- **Dubbelklik op de rode stip** — Clipt openen: je clips, de editor en de instellingen.
-- Clips staan in `C:\Clipt\clips\<game>`.
-- Editor: spatie = afspelen, `I`/`O` = begin/einde, `S` = knippen, `Del` = stuk eruit, `C` = bijsnijden, `Ctrl+Z` = ongedaan maken.
-- Exporteren vraagt waar het bestand moet komen en zet het meteen op je klembord (plakken in Discord met Ctrl+V).
+- **Alt+Z** — save a clip (last 60 s; adjustable). Click the notification to edit it.
+- **Double-click the tray icon** — open Clipt: your clips, the editor and the settings.
+- Clips go to `<main folder>\Clipt\<game>` (by default your Videos folder; change it in Settings).
+- Editor: space = play/pause, `I`/`O` = start/end, `S` = cut, `Del` = remove piece, `C` = crop, `Ctrl+Z` = undo. Drag a cut line to move it; right-click the timeline for more.
+- Export asks where to save the file and puts it on your clipboard right away (paste into Discord with Ctrl+V).
+- The app is in English by default; switch to Nederlands under Settings → Appearance → Language / Taal. Light and dark theme follow Windows.
 
-## Goed om te weten
+## Good to know
 
-- Werkt met NVIDIA- en AMD-videokaarten (hardware-encoder), Windows 10 en 11.
-- Beveiligde video (Netflix, Prime Video, Disney+ …) wordt zwart opgenomen; dat is bewust.
-- Discord-gesprekken komen in een apart audiospoor, zodat je ze in de editor harder, zachter of uit kunt zetten.
+- Works with NVIDIA and AMD graphics cards (hardware encoder), Windows 10 and 11.
+- Protected video (Netflix, Prime Video, Disney+ …) records as black; that's on purpose.
+- Discord calls go into a separate audio track, so you can make them louder, quieter or mute them in the editor.
 
 ---
 
-Voor ontwikkeling: zie `PLAN.md`. Bouwen en lokaal draaien met `dev-run.cmd`; een release maken met `.\release.ps1 <versie> -Notes "..."`.
-Clipt bevat [FFmpeg](https://ffmpeg.org) (GPL v3, build van gyan.dev).
+For development: see `PLAN.md` (in Dutch). Build and run locally with `dev-run.cmd`; make a release with `.\release.ps1 <version> -Notes "..."`.
+Clipt includes [FFmpeg](https://ffmpeg.org) (GPL v3, build by gyan.dev) and the [Space Grotesk](https://fonts.google.com/specimen/Space+Grotesk) font (SIL Open Font License).

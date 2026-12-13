@@ -85,6 +85,14 @@ public sealed class SettingsView : UserControl
         };
         Row(null, auto);
 
+        Section("UITERLIJK");
+        Row("Thema", Choice(new[] { ("Zoals Windows", "system"), ("Donker", "dark"), ("Licht", "light") }, S.Theme, v =>
+        {
+            S.Theme = v;
+            // Colours are fixed per window process: reopen the window on this page (after the save that follows).
+            Dispatcher.BeginInvoke(() => App.RestartWindow("--settings-page"));
+        }), "Het venster start even opnieuw om het thema toe te passen.");
+
         Section("OVER CLIPT");
         bool installed = AppUpdate.IsInstalled;
         var check = new Button { Content = "Controleren op updates", IsEnabled = installed };
@@ -95,6 +103,8 @@ public sealed class SettingsView : UserControl
         Row(null, autostart);
         if (installed)
         {
+            // Set apart from the settings above: a line and extra room, so nobody hits it by accident.
+            _rows.Children.Add(new Border { Height = 1, Background = (Brush)FindResource("Line"), Margin = new Thickness(0, 28, 0, 20) });
             var uninstall = new Button { Content = "Clipt verwijderen", Style = (Style)FindResource("FlareButton") };
             uninstall.Click += (_, _) =>
             {

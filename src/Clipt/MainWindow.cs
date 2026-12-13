@@ -51,7 +51,7 @@ public sealed class MainWindow : Window
     static FrameworkElement Wordmark()
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0, 0, 24) };
-        var glyph = new Image { Source = new System.Windows.Media.Imaging.BitmapImage(Brand.Asset("clipt-glyph-64.png")), Width = 22, Height = 22, VerticalAlignment = VerticalAlignment.Center };
+        var glyph = new Image { Source = new System.Windows.Media.Imaging.BitmapImage(Brand.Logo(64)), Width = 22, Height = 22, VerticalAlignment = VerticalAlignment.Center };
         RenderOptions.SetBitmapScalingMode(glyph, BitmapScalingMode.HighQuality);
         row.Children.Add(glyph);
         row.Children.Add(new TextBlock { Text = "Clipt", FontFamily = Brand.Display, FontWeight = FontWeights.Bold, FontSize = 20, Margin = new Thickness(8, 0, 0, 1), VerticalAlignment = VerticalAlignment.Center });
@@ -123,9 +123,10 @@ public sealed class MainWindow : Window
 
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
+    /// <summary>Title bar in the theme's mode (dark unless the light theme is on).</summary>
     public static void DarkTitleBar(Window w)
     {
-        int on = 1;
+        int on = Brand.IsLight ? 0 : 1;
         var h = new WindowInteropHelper(w).Handle;
         if (DwmSetWindowAttribute(h, 20, ref on, 4) != 0) DwmSetWindowAttribute(h, 19, ref on, 4);
     }

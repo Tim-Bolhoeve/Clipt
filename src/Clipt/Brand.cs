@@ -35,6 +35,10 @@ public static class Brand
 
     public static Style Style(string key) => (Style)Res(key);
 
+    /// <summary>Set once at start (App.LoadTheme). Light needs the logo with its tile: the bare glyph never sits on a light background.</summary>
+    public static bool IsLight { get; set; }
+    public static Uri Logo(int size) => Asset(IsLight ? $"clipt-{size}.png" : $"clipt-glyph-{size}.png");
+
     public static FontFamily Display => (FontFamily)Res("Display");
     public static FontFamily Ui => (FontFamily)Res("Ui");
     public static FontFamily Mono => (FontFamily)Res("Mono");

@@ -1,0 +1,39 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Clipt huisstijl, donker (standaard) — zie BRAND.md §3. Token names are roles: Ink = surfaces (950 = window), Mist = main text. -->
+    <Color x:Key="C.Ink950">#110E1C</Color>
+    <Color x:Key="C.Ink900">#18142A</Color>
+    <Color x:Key="C.Ink800">#221C3A</Color>
+    <Color x:Key="C.Ink700">#2F2850</Color>
+    <Color x:Key="C.Ink600">#433A6B</Color>
+    <Color x:Key="C.Mist">#F2F0FA</Color>
+    <Color x:Key="C.Dim">#A39DBA</Color>
+    <Color x:Key="C.Faint">#6E6888</Color>
+    <Color x:Key="C.Volt">#D4FF3A</Color>
+    <Color x:Key="C.VoltHover">#E1FF6B</Color>
+    <Color x:Key="C.AccentStroke">#D4FF3A</Color>
+    <Color x:Key="C.Flare">#FF4F7B</Color>
+    <Color x:Key="C.FlareHover">#FF6E92</Color>
+    <Color x:Key="C.OnFlare">#110E1C</Color>
+    <Color x:Key="C.Tide">#5CE1E6</Color>
+    <Color x:Key="C.OnAccent">#110E1C</Color>
+
+    <SolidColorBrush x:Key="Bg" Color="{StaticResource C.Ink950}" />
+    <SolidColorBrush x:Key="Panel" Color="{StaticResource C.Ink900}" />
+    <SolidColorBrush x:Key="Panel2" Color="{StaticResource C.Ink800}" />
+    <SolidColorBrush x:Key="Line" Color="{StaticResource C.Ink700}" />
+    <SolidColorBrush x:Key="LineHover" Color="{StaticResource C.Ink600}" />
+    <SolidColorBrush x:Key="Text" Color="{StaticResource C.Mist}" />
+    <SolidColorBrush x:Key="Dim" Color="{StaticResource C.Dim}" />
+    <SolidColorBrush x:Key="Faint" Color="{StaticResource C.Faint}" />
+    <SolidColorBrush x:Key="Accent" Color="{StaticResource C.Volt}" />
+    <SolidColorBrush x:Key="AccentHover" Color="{StaticResource C.VoltHover}" />
+    <SolidColorBrush x:Key="AccentStroke" Color="{StaticResource C.AccentStroke}" />
+    <SolidColorBrush x:Key="Flare" Color="{StaticResource C.Flare}" />
+    <SolidColorBrush x:Key="FlareHover" Color="{StaticResource C.FlareHover}" />
+    <SolidColorBrush x:Key="OnFlare" Color="{StaticResource C.OnFlare}" />
+    <SolidColorBrush x:Key="Tide" Color="{StaticResource C.Tide}" />
+    <SolidColorBrush x:Key="OnAccent" Color="{StaticResource C.OnAccent}" />
+    <!-- Ink950 at 80 %: labels and buttons on top of thumbnails. -->
+    <SolidColorBrush x:Key="Scrim" Color="{StaticResource C.Ink950}" Opacity="0.8" />
+</ResourceDictionary>

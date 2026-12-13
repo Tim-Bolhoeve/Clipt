@@ -8,7 +8,7 @@ Clipt is een lichte clip-tool voor Windows (à la ShadowPlay): Alt+Z slaat de la
 
 ## Huisstijl in het kort
 - Logo-bestanden, lettertypes en generator staan in `assets/brand/`. Gebruik alleen deze bestanden; het oude icoon (`assets/clipt.ico`, `clipt.png`, `splash.png`, `make_icon.py`) is vervangen.
-- Altijd donker thema. Ink-tinten als achtergrond, **Volt** `#D4FF3A` = hoofdaccent, **Flare** `#FF4F7B` = opnemen/knippen/verwijderen/fout.
+- Donker + licht thema (standaard: zoals Windows; zie `BRAND.md` §3b). Ink-tinten als achtergrond, **Volt** `#D4FF3A` = hoofdaccent, **Flare** `#FF4F7B` = opnemen/knippen/verwijderen/fout.
 - Tekst op Volt of Flare is altijd donker (`#110E1C`), nooit wit.
 - Geen hardcoded kleuren in code: altijd de brushes uit `Theme.xaml`.
 - UI-teksten in het Nederlands, je/jij, kort. Knoppen zijn werkwoorden.

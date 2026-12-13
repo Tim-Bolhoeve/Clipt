@@ -58,7 +58,7 @@ public sealed class LibraryView : UserControl
 
         // Empty state (BRAND.md §6): glyph 96 px at 30 % + one sentence in Dim.
         _empty = new TextBlock { Foreground = (Brush)FindResource("Dim"), Margin = new Thickness(0, 16, 0, 0), TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
-        var emptyGlyph = new Image { Source = new System.Windows.Media.Imaging.BitmapImage(Brand.Asset("clipt-glyph-256.png")), Width = 96, Height = 96, Opacity = 0.3 };
+        var emptyGlyph = new Image { Source = new System.Windows.Media.Imaging.BitmapImage(Brand.Logo(256)), Width = 96, Height = 96, Opacity = Brand.IsLight ? 0.6 : 0.3 };
         RenderOptions.SetBitmapScalingMode(emptyGlyph, BitmapScalingMode.HighQuality);
         var emptyStack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 80, 0, 0), MaxWidth = 420 };
         emptyStack.Children.Add(emptyGlyph);
@@ -145,7 +145,7 @@ public sealed class LibraryView : UserControl
         trash.MouseLeftButtonUp += (_, e) => e.Handled = true;
         bool fav = IsFav(f);
         var starText = new TextBlock { Text = fav ? "\uE735" : "\uE734", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 14,
-            Foreground = fav ? (Brush)FindResource("Accent") : (Brush)FindResource("Text") };
+            Foreground = fav ? (Brush)FindResource("AccentStroke") : (Brush)FindResource("Text") };
         var star = new Button
         {
             Content = starText, Style = (Style)FindResource("ScrimButton"),
@@ -183,7 +183,7 @@ public sealed class LibraryView : UserControl
             CornerRadius = new CornerRadius(12), Cursor = Cursors.Hand, ToolTip = f.Name,
         };
         card.MouseLeftButtonUp += (_, e) => { if (!e.Handled) _open(f.FullName); };
-        card.MouseEnter += (_, _) => { card.BorderBrush = (Brush)FindResource("Accent"); trash.Visibility = star.Visibility = Visibility.Visible; };
+        card.MouseEnter += (_, _) => { card.BorderBrush = (Brush)FindResource("AccentStroke"); trash.Visibility = star.Visibility = Visibility.Visible; };
         card.MouseLeave += (_, _) =>
         {
             card.BorderBrush = (Brush)FindResource("Panel");

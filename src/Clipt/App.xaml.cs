@@ -32,7 +32,9 @@ public partial class App : Application
         if (e.Args is ["--test-update", var outFile]) { TestUpdate(outFile); return; }
         if (e.Args is ["--test-export", var clip, var outDir]) { TestExport(clip, outDir); return; }
         if (e.Args is ["--test-cleanup", var dir]) { TestCleanup(dir); return; }
-        _mutex = new Mutex(true, @"Local\Clipt.UI", out bool first);
+        // Dev renders (--smoke) never talk to a Clipt window that is already open: own mutex name, no hand-over.
+        bool smoke = e.Args.Length > 0 && e.Args[0] == "--smoke";
+        _mutex = new Mutex(true, smoke ? $@"Local\Clipt.UI.smoke.{Environment.ProcessId}" : @"Local\Clipt.UI", out bool first);
         if (!first)
         {
             // Already open: hand over the arguments and quit.
@@ -58,6 +60,7 @@ public partial class App : Application
             ex.Handled = true;
         };
         Settings = Settings.LoadOrCreate(SettingsPath);
+        LoadTheme(Environment.GetEnvironmentVariable("CLIPT_THEME") ?? Settings.Theme);
         try { Ffmpeg.Init(); }
         catch (Exception ex)
         {
@@ -182,6 +185,42 @@ public partial class App : Application
     }
 
     /// <summary>Checks GitHub and shows the update popup (owned by the main window when that is open).</summary>
+    /// <summary>Palette (dark or light) first, then the styles that use it. Must run before any window is made.</summary>
+    void LoadTheme(string theme)
+    {
+        bool light = theme == "light" || (theme == "system" && WindowsUsesLightApps());
+        Brand.IsLight = light;
+        Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri(light ? "Palette.Light.xaml" : "Palette.Dark.xaml", UriKind.Relative) });
+        Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("Theme.xaml", UriKind.Relative) });
+    }
+
+    static bool WindowsUsesLightApps()
+    {
+        try
+        {
+            using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+            return k?.GetValue("AppsUseLightTheme") is int v && v == 1;
+        }
+        catch { return false; }
+    }
+
+    /// <summary>Opens a fresh window process (e.g. after a theme change) and closes this one.</summary>
+    public static void RestartWindow(params string[] args)
+    {
+        var app = (App)Current;
+        try { app._mutex?.ReleaseMutex(); app._mutex?.Dispose(); app._mutex = null; } catch { }
+        string exe = Environment.ProcessPath!;
+        var psi = new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false };
+        if (Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+        {
+            psi.ArgumentList.Add("exec");
+            psi.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "Clipt.dll"));
+        }
+        foreach (var a in args) psi.ArgumentList.Add(a);
+        System.Diagnostics.Process.Start(psi);
+        app.Shutdown();
+    }
+
     static string? _autoOffered;
 
     public static async Task ShowUpdateAsync(bool manual)

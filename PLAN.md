@@ -347,6 +347,8 @@ Open: installer is niet ondertekend (SmartScreen-waarschuwing bij vrienden); FFm
 - Huisstijl uit `BRAND.md` ingevoerd: Ink/Volt/Flare/Tide in `Theme.xaml` + `Brand.cs` (tokens voor code), Space Grotesk ingesloten, woordmerk in de zijbalk, nieuw icoon (`assets/brand/`) voor exe's, tray, installer en README. Oude icoonbestanden weg.
 - Verwijderen: `Uninstall.exe` (project `Clipt.Uninstall`) in de installatiemap + knop in Instellingen → Over Clipt; beide stoppen de recorder en starten `Update.exe uninstall` van Velopack. Clips en instellingen blijven staan.
 
+**0.5.3 (2026-12-13):** licht thema naast donker (Instellingen → Uiterlijk; standaard zoals Windows, `AppsUseLightTheme`); palet per thema in `Palette.Dark/Light.xaml`, wisselen herstart het venster. Scheidingslijn boven "Clipt verwijderen". `--smoke` gebruikt een eigen mutex (praat nooit met een open Clipt-venster); `CLIPT_THEME=light|dark` forceert het thema voor dev-renders.
+
 ## 9. Risico's / te verifiëren in fase 0
 - ~~Process loopback op Win10 22H2~~ ✅ werkt, en vangt apps ongeacht hun uitvoerapparaat (fase 0).
 - `Alt+Z` vs. NVIDIA-overlay: wie wint als beide actief zijn, en is het conflict betrouwbaar te detecteren?

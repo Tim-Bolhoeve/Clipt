@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <UseWPF>true</UseWPF>
@@ -12,6 +12,8 @@
     <Resource Include="..\..\assets\brand\clipt.ico" Link="clipt.ico" />
     <Resource Include="..\..\assets\brand\clipt-glyph-64.png" Link="clipt-glyph-64.png" />
     <Resource Include="..\..\assets\brand\clipt-glyph-256.png" Link="clipt-glyph-256.png" />
+    <Resource Include="..\..\assets\brand\clipt-64.png" Link="clipt-64.png" />
+    <Resource Include="..\..\assets\brand\clipt-256.png" Link="clipt-256.png" />
     <Resource Include="..\..\assets\brand\fonts\*.ttf" LinkBase="Fonts" />
     <None Include="..\..\assets\brand\fonts\OFL.txt" Link="licenses\SpaceGrotesk-OFL.txt" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="..\Clipt.Core\Clipt.Core.csproj" />

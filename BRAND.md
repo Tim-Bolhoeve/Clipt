@@ -9,7 +9,7 @@ Clipt pakt een stuk uit de tijd die net voorbij is. Het merk vertelt precies dat
 - **Het logo** is een ring (de klok / de buffer van 60 seconden) waar een stuk uit is geknipt. De ring vormt tegelijk een **C**. Het losgeknipte stuk is 10 van de 60 seconden (12 tot 2 uur) en springt naar buiten.
 - **Volt** (fel limegroen) = de tijd, de buffer, alles wat "klaar en goed" is. Hoofdaccent.
 - **Flare** (koraalroze) = het moment, de clip, de knip, opnemen. Spaarzaam gebruiken: het moet opvallen.
-- **Ink** (diep violet-zwart) = alles daaromheen. Clipt is altijd donker; er is geen licht thema.
+- **Ink** (diep violet-zwart) = alles daaromheen. Donker is het hart van het merk; sinds 0.5.3 is er ook een lichte variant (zie §3b) die standaard de Windows-instelling volgt.
 
 Toon: snel, speels, voor vrienden. Geen zakelijke taal, geen uitroeptekens-spam. Nederlands, je/jij, kort.
 
@@ -64,6 +64,30 @@ Regels voor het logo:
 - Nooit Volt en Flare als twee grote vlakken naast elkaar; ze werken als accenten op Ink.
 - Afspeelkop in de tijdlijn: Mist, 2 px.
 - Getoetste contrasten (WCAG): Mist/Ink950 16,9 · Dim/Ink950 7,3 · Dim/Ink800 6,3 · Volt/Ink950 16,5 · Flare/Ink950 6,0.
+
+### 3b. Lichte variant (sinds 0.5.3)
+
+Keuze in Instellingen → Uiterlijk: **Zoals Windows** (standaard), Donker of Licht. De tokens houden hun rol: Ink = vlakken (950 = venster), Mist = hoofdtekst.
+
+| Token | Donker | Licht |
+|---|---|---|
+| `Ink950` (venster) | `#110E1C` | `#F4F2FA` |
+| `Ink900` (zijbalk, panelen) | `#18142A` | `#FFFFFF` |
+| `Ink800` (knoppen, velden) | `#221C3A` | `#ECE9F6` |
+| `Ink700` (lijnen) | `#2F2850` | `#DCD7EB` |
+| `Ink600` (hover-rand) | `#433A6B` | `#C3BCD9` |
+| `Mist` (tekst) | `#F2F0FA` | `#18142A` |
+| `Dim` | `#A39DBA` | `#5C5677` |
+| `Faint` | `#6E6888` | `#8C86A3` |
+| `Volt` (vlak primaire knop) | `#D4FF3A` | `#D4FF3A` |
+| `AccentStroke` (Volt als lijn/tekst) | `#D4FF3A` | `#5B7800` |
+| `Flare` | `#FF4F7B` | `#C81E55` |
+| `OnFlare` (tekst op Flare-vlak) | `#110E1C` | `#FFFFFF` |
+| `Tide` | `#5CE1E6` | `#0A8F9B` |
+
+- Volt blijft het vlak van de primaire knop en de schakelaar (met Ink950-tekst `#110E1C`). Als lijn of tekst (focusrand, zijbalkstreep, tijdlijnselectie, actieve knop, favoriet) altijd `AccentStroke`: Volt haalt op wit geen contrast.
+- Logo in licht: de versie **mét tegel** (`clipt-<n>.png`), nooit de losse glyph.
+- Code: palet in `Palette.Dark.xaml` / `Palette.Light.xaml`, stijlen in `Theme.xaml`; wisselen herstart het venster.
 
 ### WPF (`src/Clipt/Theme.xaml`)
 

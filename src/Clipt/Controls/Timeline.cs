@@ -69,7 +69,7 @@ public sealed class Timeline : FrameworkElement
     static readonly Brush DimBrush = Brand.Frozen("Ink950", 0.65);
     static readonly Brush CutBrush = MakeHatch();
     static readonly Pen SplitPen = Brand.Pen("Mist", 1.5, 0.9);
-    static readonly Pen SelectedPen = Brand.Pen("Volt", 2);
+    static readonly Pen SelectedPen = Brand.Pen("AccentStroke", 2);
 
     static Brush MakeHatch()
     {
@@ -82,12 +82,12 @@ public sealed class Timeline : FrameworkElement
         b.Freeze();
         return b;
     }
-    static readonly Brush AccentBrush = Brand.Frozen("Volt");
+    static readonly Brush AccentBrush = Brand.Frozen("AccentStroke");
     static readonly Brush TickBrush = Brand.Frozen("Dim");
     static readonly Pen TickPen = Brand.Pen("Ink700", 1);
     static readonly Pen PlayPen = Brand.Pen("Mist", 2);
     static readonly Brush PlayBrush = Brand.Frozen("Mist");
-    static readonly Pen SelPen = Brand.Pen("Volt", 2);
+    static readonly Pen SelPen = Brand.Pen("AccentStroke", 2);
     static readonly Typeface Face = new(Brand.Mono, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
     static readonly Typeface LabelFace = new(Brand.Ui, FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
 

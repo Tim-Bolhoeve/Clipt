@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -193,7 +193,7 @@ public sealed record SmallPlan(int Height, int Fps, int VideoKbps, int AudioKbps
         return d < duration ? (duration - d, $"{nh}p{nf}") : null;
     }
 
-    public string Label => TooLong ? "te lang" : $"{Height}p{Fps}";
+    public string Label => TooLong ? T("too long", "te lang") : $"{Height}p{Fps}";
 }
 
 /// <summary>Exports through ffmpeg.exe (progress via -progress pipe:1).</summary>
@@ -234,7 +234,7 @@ public static class Exporter
             catch (OperationCanceledException) { throw; }
             catch (Exception e) { errors.Add($"{enc}: {e.Message}"); TryDelete(output); }
         }
-        throw new InvalidOperationException("Exporteren mislukt:\n" + string.Join("\n", errors));
+        throw new InvalidOperationException(T("Export failed:\n", "Exporteren mislukt:\n") + string.Join("\n", errors));
     }
 
     /// <summary>Two-pass x264 to a hard size limit; re-encodes with less bitrate / a lower step until it fits.</summary>
@@ -250,7 +250,7 @@ public static class Exporter
             for (int attempt = 0; attempt < 6; attempt++)
             {
                 var plan = SmallPlan.Make(cw, ch, info.Fps, length, limitMb, reduce, skip);
-                if (plan.TooLong) throw new InvalidOperationException($"Clip is te lang voor {limitMb} MB (max ± {plan.MaxSeconds:0} s). Maak hem korter.");
+                if (plan.TooLong) throw new InvalidOperationException(T($"Clip is too long for {limitMb} MB (max ± {plan.MaxSeconds:0} s). Make it shorter.", $"Clip is te lang voor {limitMb} MB (max ± {plan.MaxSeconds:0} s). Maak hem korter."));
                 string vf = $"scale=-2:{plan.Height}:flags=lanczos,fps={plan.Fps}";
                 string x264 = $"-c:v libx264 -preset slow -b:v {plan.VideoKbps}k -pix_fmt yuv420p -passlogfile \"{log}\"";
                 await RunAsync($"{Input(info, edit)} -filter_complex \"{Graph(info, edit, vf, audio: false)}\" -map [v] {x264} -pass 1 -an -f null NUL",
@@ -264,7 +264,7 @@ public static class Exporter
                 if (attempt >= 2) { skip++; reduce = 1.0; }
             }
             TryDelete(output);
-            throw new InvalidOperationException($"Kon de clip niet onder {limitMb} MB krijgen.");
+            throw new InvalidOperationException(T($"Could not get the clip under {limitMb} MB.", $"Kon de clip niet onder {limitMb} MB krijgen."));
         }
         finally
         {

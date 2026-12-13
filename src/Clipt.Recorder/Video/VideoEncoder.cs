@@ -1,4 +1,4 @@
-using Clipt.Core;
+﻿using Clipt.Core;
 using Clipt.Core.Audio;
 using FFmpeg.AutoGen;
 using static FFmpeg.AutoGen.ffmpeg;
@@ -45,7 +45,7 @@ public sealed unsafe class VideoEncoder : IDisposable
                 enc.Dispose();
             }
         }
-        throw new InvalidOperationException("Geen hardware-encoder beschikbaar (" + string.Join("; ", errors) + ")");
+        throw new InvalidOperationException(T("No hardware encoder available (", "Geen hardware-encoder beschikbaar (") + string.Join("; ", errors) + ")");
     }
 
     void Init(IntPtr d3dDevice, int width, int height, int fps, long bitrate)

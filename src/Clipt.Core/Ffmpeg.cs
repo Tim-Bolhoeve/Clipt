@@ -15,7 +15,7 @@ public static unsafe class Ffmpeg
         var local = Path.Combine(AppContext.BaseDirectory, "ffmpeg");
         string? dir = HasDlls(local) ? local : null;
         dir ??= (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';').FirstOrDefault(d => d.Length > 0 && HasDlls(d));
-        if (dir == null) throw new InvalidOperationException("FFmpeg (avcodec-*.dll) niet gevonden");
+        if (dir == null) throw new InvalidOperationException(T("FFmpeg (avcodec-*.dll) not found", "FFmpeg (avcodec-*.dll) niet gevonden"));
         Folder = dir;
         RootPath = dir;
         av_log_set_level(AV_LOG_ERROR);

@@ -73,7 +73,7 @@ public static class AppUpdate
     /// <summary>Velopack's Update.exe, one level above the "current" folder this app runs from.</summary>
     public static string UpdateExe => Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "Update.exe"));
 
-    public const string UninstallQuestion = "Clipt verwijderen?\n\nJe clips blijven gewoon staan. Clipt sluit af en verdwijnt van deze pc.";
+    public static string UninstallQuestion => T("Uninstall Clipt?\n\nYour clips stay where they are. Clipt closes and is removed from this PC.", "Clipt verwijderen?\n\nJe clips blijven gewoon staan. Clipt sluit af en verdwijnt van deze pc.");
 
     /// <summary>
     /// Stops the recorder and starts "Update.exe uninstall" (removes the app, shortcuts and the Apps &amp; features entry).

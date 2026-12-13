@@ -60,11 +60,12 @@ public partial class App : Application
             ex.Handled = true;
         };
         Settings = Settings.LoadOrCreate(SettingsPath);
+        ApplyLanguage(Environment.GetEnvironmentVariable("CLIPT_LANG") ?? Settings.Language);
         LoadTheme(Environment.GetEnvironmentVariable("CLIPT_THEME") ?? Settings.Theme);
         try { Ffmpeg.Init(); }
         catch (Exception ex)
         {
-            MessageBox.Show("FFmpeg niet gevonden: " + ex.Message, "Clipt", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(T("FFmpeg not found: ", "FFmpeg niet gevonden: ") + ex.Message, "Clipt", MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown();
             return;
         }
@@ -185,6 +186,18 @@ public partial class App : Application
     }
 
     /// <summary>Checks GitHub and shows the update popup (owned by the main window when that is open).</summary>
+    /// <summary>UI texts (Lang.T) and number/date formats follow the chosen language.</summary>
+    static void ApplyLanguage(string language)
+    {
+        Lang.Apply(language);
+        var culture = new System.Globalization.CultureInfo(Lang.Dutch ? "nl-NL" : "en-GB");
+        System.Globalization.CultureInfo.DefaultThreadCurrentCulture = culture;
+        System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = culture;
+        Thread.CurrentThread.CurrentCulture = culture;
+        Thread.CurrentThread.CurrentUICulture = culture;
+        FrameworkElement.LanguageProperty.OverrideMetadata(typeof(FrameworkElement), new FrameworkPropertyMetadata(System.Windows.Markup.XmlLanguage.GetLanguage(culture.IetfLanguageTag)));
+    }
+
     /// <summary>Palette (dark or light) first, then the styles that use it. Must run before any window is made.</summary>
     void LoadTheme(string theme)
     {
@@ -229,7 +242,7 @@ public partial class App : Application
         var app = (App)Current;
         if (info == null)
         {
-            if (manual) MessageBox.Show(app.MainWindow!, $"Je hebt de nieuwste versie ({AppUpdate.Version}).", "Clipt", MessageBoxButton.OK, MessageBoxImage.Information);
+            if (manual) MessageBox.Show(app.MainWindow!, T($"You have the latest version ({AppUpdate.Version}).", $"Je hebt de nieuwste versie ({AppUpdate.Version})."), "Clipt", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
         if (app.Windows.OfType<Views.UpdateWindow>().FirstOrDefault() is { } open) { open.Activate(); return; }

@@ -17,38 +17,38 @@ public sealed class SettingsView : UserControl
 
     public SettingsView()
     {
-        _rows.Children.Add(new TextBlock { Text = "Instellingen", Style = (Style)FindResource("H1") });
-        _rows.Children.Add(new TextBlock { Text = "Wijzigingen worden direct opgeslagen.", Foreground = (Brush)FindResource("Dim") });
+        _rows.Children.Add(new TextBlock { Text = T("Settings", "Instellingen"), Style = (Style)FindResource("H1") });
+        _rows.Children.Add(new TextBlock { Text = T("Changes are saved right away.", "Wijzigingen worden direct opgeslagen."), Foreground = (Brush)FindResource("Dim") });
 
-        Section("OPNAME");
+        Section(T("RECORDING", "OPNAME"));
         var monitors = Monitors();
-        Row("Scherm", Choice(new[] { ("Hoofdscherm", "primary") }.Concat(monitors), S.Monitor, v => S.Monitor = v));
-        Row("Resolutie", Choice(new[] { ("720p", 720), ("1080p", 1080), ("1440p", 1440), ("2160p (4K)", 2160) }, S.Height, v => S.Height = v));
-        Row("Beeldverhouding", Choice(new[] { ("16:9", "16:9"), ("21:9", "21:9"), ("4:3", "4:3"), ("1:1", "1:1"), ("Zoals het scherm", "native") }, S.Aspect, v => S.Aspect = v));
+        Row(T("Screen", "Scherm"), Choice(new[] { (T("Main screen", "Hoofdscherm"), "primary") }.Concat(monitors), S.Monitor, v => S.Monitor = v));
+        Row(T("Resolution", "Resolutie"), Choice(new[] { ("720p", 720), ("1080p", 1080), ("1440p", 1440), ("2160p (4K)", 2160) }, S.Height, v => S.Height = v));
+        Row(T("Aspect ratio", "Beeldverhouding"), Choice(new[] { ("16:9", "16:9"), ("21:9", "21:9"), ("4:3", "4:3"), ("1:1", "1:1"), (T("Same as screen", "Zoals het scherm"), "native") }, S.Aspect, v => S.Aspect = v));
         Row("Framerate", Choice(new[] { ("30 fps", 30), ("60 fps", 60), ("120 fps", 120), ("144 fps", 144) }, S.Fps, v => S.Fps = v));
-        Row("Bitrate", Choice(new[] { ("Automatisch (aanbevolen)", 0) }.Concat(new[] { 10, 15, 20, 30, 40, 50, 80 }.Select(m => ($"{m} Mbps", m))), S.BitrateMbps, v => S.BitrateMbps = v),
-            "Automatisch = 20 Mbps bij 1080p60.");
-        Row("Encoder", Choice(new[] { ("Automatisch", "auto"), ("NVIDIA (NVENC)", "h264_nvenc"), ("AMD (AMF)", "h264_amf") }, S.Encoder, v => S.Encoder = v));
-        Row("Seconden terug", Choice(new[] { 15, 30, 45, 60, 90, 120, 180, 300 }.Select(n => ($"{n} s", n)), S.SecondsBack, v => S.SecondsBack = v),
-            "Hoeveel seconden vóór de sneltoets in de clip komen.");
-        Row("Seconden na sneltoets", Choice(Enumerable.Range(0, 11).Select(n => ($"{n} s", n)), S.SecondsAfter, v => S.SecondsAfter = v));
-        Row(null, Switch("Muiscursor opnemen", S.RecordCursor, v => S.RecordCursor = v));
+        Row("Bitrate", Choice(new[] { (T("Automatic (recommended)", "Automatisch (aanbevolen)"), 0) }.Concat(new[] { 10, 15, 20, 30, 40, 50, 80 }.Select(m => ($"{m} Mbps", m))), S.BitrateMbps, v => S.BitrateMbps = v),
+            T("Automatic = 20 Mbps at 1080p60.", "Automatisch = 20 Mbps bij 1080p60."));
+        Row("Encoder", Choice(new[] { (T("Automatic", "Automatisch"), "auto"), ("NVIDIA (NVENC)", "h264_nvenc"), ("AMD (AMF)", "h264_amf") }, S.Encoder, v => S.Encoder = v));
+        Row(T("Seconds before", "Seconden terug"), Choice(new[] { 15, 30, 45, 60, 90, 120, 180, 300 }.Select(n => ($"{n} s", n)), S.SecondsBack, v => S.SecondsBack = v),
+            T("How many seconds before the hotkey go into the clip.", "Hoeveel seconden vóór de sneltoets in de clip komen."));
+        Row(T("Seconds after hotkey", "Seconden na sneltoets"), Choice(Enumerable.Range(0, 11).Select(n => ($"{n} s", n)), S.SecondsAfter, v => S.SecondsAfter = v));
+        Row(null, Switch(T("Record mouse cursor", "Muiscursor opnemen"), S.RecordCursor, v => S.RecordCursor = v));
 
-        Section("SNELTOETS");
-        Row("Clip opslaan", HotkeyBox(), "Klik in het vak en druk de nieuwe combinatie (bijv. Alt+Z). Esc = annuleren.");
+        Section(T("HOTKEY", "SNELTOETS"));
+        Row(T("Save clip", "Clip opslaan"), HotkeyBox(), T("Click the box and press the new combination (e.g. Alt+Z). Esc = cancel.", "Klik in het vak en druk de nieuwe combinatie (bijv. Alt+Z). Esc = annuleren."));
 
         Section("AUDIO");
-        var mics = new List<(string, string)> { ("Standaardmicrofoon", "default"), ("Geen microfoon", "none") };
+        var mics = new List<(string, string)> { (T("Default microphone", "Standaardmicrofoon"), "default"), (T("No microphone", "Geen microfoon"), "none") };
         try { mics.AddRange(Wasapi.ListEndpoints(1).Select(e => (e.Name, e.Id))); } catch (Exception e) { Log.Warn($"mic list: {e.Message}"); }
-        Row("Microfoon", Choice(mics, S.Microphone, v => S.Microphone = v));
-        Row(null, Switch("Discord als apart spoor opnemen", S.RecordDiscord, v => S.RecordDiscord = v));
+        Row(T("Microphone", "Microfoon"), Choice(mics, S.Microphone, v => S.Microphone = v));
+        Row(null, Switch(T("Record Discord as a separate track", "Discord als apart spoor opnemen"), S.RecordDiscord, v => S.RecordDiscord = v));
 
-        Section("CLIPS EN EXPORT");
+        Section(T("CLIPS AND EXPORT", "CLIPS EN EXPORT"));
         var folder = new TextBlock { Text = S.MainFolder, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
-        var change = new Button { Content = "Wijzigen…" };
+        var change = new Button { Content = T("Change…", "Wijzigen…") };
         change.Click += (_, _) =>
         {
-            var dlg = new OpenFolderDialog { Title = "Hoofdmap voor Clipt", InitialDirectory = Directory.Exists(S.MainFolder) ? S.MainFolder : "" };
+            var dlg = new OpenFolderDialog { Title = T("Main folder for Clipt", "Hoofdmap voor Clipt"), InitialDirectory = Directory.Exists(S.MainFolder) ? S.MainFolder : "" };
             if (dlg.ShowDialog(Window.GetWindow(this)) != true) return;
             string oldClips = S.ClipsFolder;
             S.MainFolder = dlg.FolderName;
@@ -59,23 +59,24 @@ public sealed class SettingsView : UserControl
         var fp = new StackPanel { Orientation = Orientation.Horizontal };
         fp.Children.Add(folder);
         fp.Children.Add(change);
-        Row("Hoofdmap", fp, "Clips komen in <hoofdmap>\\clips\\<game>.");
-        Row("Standaard export", Choice(new[] { ("Origineel", "original"), ("Klein (groottelimiet)", "small") }, S.DefaultExport, v => S.DefaultExport = v));
-        Row("Groottelimiet", Choice(new[] { 8, 10, 25, 50, 100, 500 }.Select(n => ($"{n} MB", n)), S.SizeLimitMB, v => S.SizeLimitMB = v),
-            "Discord: 10 MB zonder Nitro. Het bestand blijft altijd 0,05 MB onder de limiet.");
-        Row(null, Switch("Na export op klembord zetten", S.ClipboardAfterExport, v => S.ClipboardAfterExport = v));
-        Row(null, Switch("Geluidje bij opslaan clip", S.ClipSound, v => S.ClipSound = v));
+        Row(T("Main folder", "Hoofdmap"), fp, T("Clips go into <main folder>\\Clipt\\<game>.", "Clips komen in <hoofdmap>\\Clipt\\<game>."));
+        Row(T("Default export", "Standaard export"), Choice(new[] { (T("Original", "Origineel"), "original"), (T("Small (size limit)", "Klein (groottelimiet)"), "small") }, S.DefaultExport, v => S.DefaultExport = v));
+        Row(T("Size limit", "Groottelimiet"), Choice(new[] { 8, 10, 25, 50, 100, 500 }.Select(n => ($"{n} MB", n)), S.SizeLimitMB, v => S.SizeLimitMB = v),
+            T("Discord: 10 MB without Nitro. The file always stays 0.05 MB under the limit.", "Discord: 10 MB zonder Nitro. Het bestand blijft altijd 0,05 MB onder de limiet."));
+        Row(null, Switch(T("Copy to clipboard after export", "Na export op klembord zetten"), S.ClipboardAfterExport, v => S.ClipboardAfterExport = v));
+        Row(null, Switch(T("Sound when a clip is saved", "Geluidje bij opslaan clip"), S.ClipSound, v => S.ClipSound = v));
 
-        Section("OPSLAG");
+        Section(T("STORAGE", "OPSLAG"));
         long used = ClipStorage.TotalBytes(S.ClipsFolder);
-        Row("Max. opslag clips", Choice(new[] { ("Onbeperkt", 0) }.Concat(new[] { 10, 25, 50, 100, 200, 500 }.Select(n => ($"{n} GB", n))), S.MaxStorageGB, v => S.MaxStorageGB = v),
-            $"Nu in gebruik: {ClipStorage.FormatBytes(used)}. Daarboven krijg je een melding.");
-        var auto = new CheckBox { Content = "Oudste clips automatisch verwijderen boven de limiet (favorieten ★ blijven altijd)", IsChecked = S.AutoCleanup, Style = (Style)FindResource("Switch"), Margin = new Thickness(0, 4, 0, 4) };
+        Row(T("Max. clip storage", "Max. opslag clips"), Choice(new[] { (T("Unlimited", "Onbeperkt"), 0) }.Concat(new[] { 10, 25, 50, 100, 200, 500 }.Select(n => ($"{n} GB", n))), S.MaxStorageGB, v => S.MaxStorageGB = v),
+            T($"In use now: {ClipStorage.FormatBytes(used)}. Above the limit you get a notification.", $"Nu in gebruik: {ClipStorage.FormatBytes(used)}. Daarboven krijg je een melding."));
+        var auto = new CheckBox { Content = T("Delete the oldest clips automatically above the limit (favorites ★ always stay)", "Oudste clips automatisch verwijderen boven de limiet (favorieten ★ blijven altijd)"), IsChecked = S.AutoCleanup, Style = (Style)FindResource("Switch"), Margin = new Thickness(0, 4, 0, 4) };
         auto.Click += (_, _) =>
         {
             if (auto.IsChecked == true && MessageBox.Show(Window.GetWindow(this)!,
-                    "Clips boven de limiet worden dan definitief verwijderd (niet naar de prullenbak), de oudste eerst.\nGeef clips die je wilt houden een ster ★.\n\nAanzetten?",
-                    "Automatisch opruimen", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                    T("Clips above the limit are then deleted for good (not to the recycle bin), oldest first.\nGive clips you want to keep a star ★.\n\nTurn on?",
+                      "Clips boven de limiet worden dan definitief verwijderd (niet naar de prullenbak), de oudste eerst.\nGeef clips die je wilt houden een ster ★.\n\nAanzetten?"),
+                    T("Automatic cleanup", "Automatisch opruimen"), MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
             {
                 auto.IsChecked = false;
                 return;
@@ -85,36 +86,41 @@ public sealed class SettingsView : UserControl
         };
         Row(null, auto);
 
-        Section("UITERLIJK");
-        Row("Thema", Choice(new[] { ("Zoals Windows", "system"), ("Donker", "dark"), ("Licht", "light") }, S.Theme, v =>
+        Section(T("APPEARANCE", "UITERLIJK"));
+        // Language and colours are fixed per window process: reopen the window on this page (after the save that follows).
+        Row("Language / Taal", Choice(new[] { ("English", "en"), ("Nederlands", "nl") }, S.Language, v =>
+        {
+            S.Language = v;
+            Dispatcher.BeginInvoke(() => App.RestartWindow("--settings-page"));
+        }));
+        Row(T("Theme", "Thema"), Choice(new[] { (T("Same as Windows", "Zoals Windows"), "system"), (T("Dark", "Donker"), "dark"), (T("Light", "Licht"), "light") }, S.Theme, v =>
         {
             S.Theme = v;
-            // Colours are fixed per window process: reopen the window on this page (after the save that follows).
             Dispatcher.BeginInvoke(() => App.RestartWindow("--settings-page"));
-        }), "Het venster start even opnieuw om het thema toe te passen.");
+        }), T("The window restarts briefly to apply a new language or theme.", "Het venster start even opnieuw om een nieuwe taal of thema toe te passen."));
 
-        Section("OVER CLIPT");
+        Section(T("ABOUT CLIPT", "OVER CLIPT"));
         bool installed = AppUpdate.IsInstalled;
-        var check = new Button { Content = "Controleren op updates", IsEnabled = installed };
+        var check = new Button { Content = T("Check for updates", "Controleren op updates"), IsEnabled = installed };
         check.Click += async (_, _) => { check.IsEnabled = false; await App.ShowUpdateAsync(manual: true); check.IsEnabled = true; };
-        Row($"Versie {AppUpdate.Version}", check, installed ? null : "Ontwikkelversie: updates en opstarten met Windows werken alleen in de geïnstalleerde app.");
-        var autostart = Switch("Clipt starten met Windows", S.StartWithWindows, v => S.StartWithWindows = v);
+        Row(T($"Version {AppUpdate.Version}", $"Versie {AppUpdate.Version}"), check, installed ? null : T("Development build: updates and starting with Windows only work in the installed app.", "Ontwikkelversie: updates en opstarten met Windows werken alleen in de geïnstalleerde app."));
+        var autostart = Switch(T("Start Clipt with Windows", "Clipt starten met Windows"), S.StartWithWindows, v => S.StartWithWindows = v);
         autostart.IsEnabled = installed;
         Row(null, autostart);
         if (installed)
         {
             // Set apart from the settings above: a line and extra room, so nobody hits it by accident.
             _rows.Children.Add(new Border { Height = 1, Background = (Brush)FindResource("Line"), Margin = new Thickness(0, 28, 0, 20) });
-            var uninstall = new Button { Content = "Clipt verwijderen", Style = (Style)FindResource("FlareButton") };
+            var uninstall = new Button { Content = T("Uninstall Clipt", "Clipt verwijderen"), Style = (Style)FindResource("FlareButton") };
             uninstall.Click += (_, _) =>
             {
                 var owner = Window.GetWindow(this);
-                if ((owner as MainWindow)?.ExportBusy == true) { MessageBox.Show(owner, "Er loopt nog een export. Wacht tot die klaar is.", "Clipt", MessageBoxButton.OK, MessageBoxImage.Information); return; }
-                if (MessageBox.Show(owner, AppUpdate.UninstallQuestion, "Clipt verwijderen", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+                if ((owner as MainWindow)?.ExportBusy == true) { MessageBox.Show(owner, T("An export is still running. Wait until it is done.", "Er loopt nog een export. Wacht tot die klaar is."), "Clipt", MessageBoxButton.OK, MessageBoxImage.Information); return; }
+                if (MessageBox.Show(owner, AppUpdate.UninstallQuestion, T("Uninstall Clipt", "Clipt verwijderen"), MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
                 if (AppUpdate.StartUninstall()) Application.Current.Shutdown();
-                else MessageBox.Show(owner, "Verwijderen lukt niet vanuit deze versie. Gebruik Windows-instellingen → Apps.", "Clipt", MessageBoxButton.OK, MessageBoxImage.Warning);
+                else MessageBox.Show(owner, T("Uninstalling does not work from this copy. Use Windows Settings → Apps.", "Verwijderen lukt niet vanuit deze versie. Gebruik Windows-instellingen → Apps."), "Clipt", MessageBoxButton.OK, MessageBoxImage.Warning);
             };
-            Row("Verwijderen", uninstall, "Ook te vinden als Uninstall.exe in de installatiemap en onder Windows-instellingen → Apps.");
+            Row(T("Uninstall", "Verwijderen"), uninstall, T("Also available as Uninstall.exe in the install folder and under Windows Settings → Apps. Your clips stay.", "Ook te vinden als Uninstall.exe in de installatiemap en onder Windows-instellingen → Apps. Je clips blijven staan."));
         }
 
         Content = new ScrollViewer { Content = new Border { Padding = new Thickness(28, 22, 28, 40), Child = _rows }, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
@@ -126,7 +132,7 @@ public sealed class SettingsView : UserControl
         if (!Directory.Exists(from) || string.Equals(Path.GetFullPath(from), Path.GetFullPath(to), StringComparison.OrdinalIgnoreCase)) return;
         var files = Directory.GetFiles(from, "*.mp4", SearchOption.AllDirectories);
         if (files.Length == 0) return;
-        if (MessageBox.Show(Window.GetWindow(this)!, $"Er staan {files.Length} clip(s) in de oude map:\n{from}\n\nMeeverhuizen naar de nieuwe map?",
+        if (MessageBox.Show(Window.GetWindow(this)!, T($"There are {files.Length} clip(s) in the old folder:\n{from}\n\nMove them to the new folder?", $"Er staan {files.Length} clip(s) in de oude map:\n{from}\n\nMeeverhuizen naar de nieuwe map?"),
                 "Clipt", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         Mouse.OverrideCursor = Cursors.Wait;
         try
@@ -157,7 +163,7 @@ public sealed class SettingsView : UserControl
                 return n;
             });
             Log.Info($"moved {moved}/{files.Length} clips from {from} to {to}");
-            if (moved < files.Length) MessageBox.Show($"{files.Length - moved} clip(s) konden niet verplaatst worden (in gebruik?).", "Clipt");
+            if (moved < files.Length) MessageBox.Show(T($"{files.Length - moved} clip(s) could not be moved (in use?).", $"{files.Length - moved} clip(s) konden niet verplaatst worden (in gebruik?)."), "Clipt");
         }
         finally { Mouse.OverrideCursor = null; }
     }
@@ -203,7 +209,7 @@ public sealed class SettingsView : UserControl
     FrameworkElement HotkeyBox()
     {
         var box = new TextBox { Text = S.Hotkey, IsReadOnly = true, Width = 220, Cursor = Cursors.Hand, IsReadOnlyCaretVisible = false };
-        box.GotKeyboardFocus += (_, _) => box.Text = "Druk een toets…";
+        box.GotKeyboardFocus += (_, _) => box.Text = T("Press a key…", "Druk een toets…");
         box.LostKeyboardFocus += (_, _) => box.Text = S.Hotkey;
         box.PreviewKeyDown += (_, e) =>
         {
@@ -221,7 +227,7 @@ public sealed class SettingsView : UserControl
             var m = Keyboard.Modifiers;
             if (name == null || (m == ModifierKeys.None && name.Length == 1)) // a bare letter would fire while typing
             {
-                box.Text = "Gebruik Ctrl/Alt/Shift + letter, cijfer of F-toets";
+                box.Text = T("Use Ctrl/Alt/Shift + letter, digit or F key", "Gebruik Ctrl/Alt/Shift + letter, cijfer of F-toets");
                 return;
             }
             var parts = new List<string>();
@@ -264,8 +270,8 @@ public sealed class SettingsView : UserControl
             {
                 n++;
                 int w = mi.rcMonitor.Right - mi.rcMonitor.Left, hgt = mi.rcMonitor.Bottom - mi.rcMonitor.Top;
-                string primary = (mi.dwFlags & 1) != 0 ? ", hoofdscherm" : "";
-                list.Add(($"Scherm {n} ({w}×{hgt}{primary})", mi.szDevice));
+                string primary = (mi.dwFlags & 1) != 0 ? T(", main", ", hoofdscherm") : "";
+                list.Add((T($"Screen {n} ({w}×{hgt}{primary})", $"Scherm {n} ({w}×{hgt}{primary})"), mi.szDevice));
             }
             return true;
         }, IntPtr.Zero);

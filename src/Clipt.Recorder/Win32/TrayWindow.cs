@@ -136,12 +136,12 @@ public sealed class TrayWindow : IDisposable
     void ShowMenu()
     {
         var menu = CreatePopupMenu();
-        AppendMenu(menu, 0, CMD_OPEN, "Clipt openen");
-        AppendMenu(menu, 0, CMD_CLIP, $"Clip opslaan\t{HotkeyLabel}");
-        AppendMenu(menu, 0, CMD_FOLDER, "Clipmap openen");
-        AppendMenu(menu, 0, CMD_SETTINGS, "Instellingen");
+        AppendMenu(menu, 0, CMD_OPEN, T("Open Clipt", "Clipt openen"));
+        AppendMenu(menu, 0, CMD_CLIP, T("Save clip", "Clip opslaan") + $"\t{HotkeyLabel}");
+        AppendMenu(menu, 0, CMD_FOLDER, T("Open clip folder", "Clipmap openen"));
+        AppendMenu(menu, 0, CMD_SETTINGS, T("Settings", "Instellingen"));
         AppendMenu(menu, 0x800 /*SEPARATOR*/, 0, null);
-        AppendMenu(menu, 0, CMD_EXIT, "Afsluiten");
+        AppendMenu(menu, 0, CMD_EXIT, T("Exit", "Afsluiten"));
         GetCursorPos(out var pt);
         SetForegroundWindow(_hwnd);
         TrackPopupMenu(menu, 0x0002 /*RIGHTBUTTON*/ | 0x0020 /*BOTTOMALIGN*/, pt.X, pt.Y, 0, _hwnd, IntPtr.Zero);

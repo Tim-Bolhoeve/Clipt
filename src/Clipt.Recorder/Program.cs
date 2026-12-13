@@ -1,4 +1,4 @@
-using Clipt.Core;
+﻿using Clipt.Core;
 using Clipt.Core.Audio;
 // Clipt.Recorder — always-on tray process: keeps the last N seconds of screen + audio and saves a clip on Alt+Z.
 // Args: [--settings <path>] [--test-clip <seconds>]
@@ -38,6 +38,7 @@ if (!first)
 Log.Init(Path.GetDirectoryName(settingsPath)!);
 AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Error("unhandled", e.ExceptionObject as Exception);
 var settings = Settings.LoadOrCreate(settingsPath);
+Lang.Apply(settings.Language);
 Log.Info($"settings: {settingsPath}");
 
 using var app = new RecorderApp(settings, settingsPath) { TestClipAfterSeconds = testClip, FirstRun = firstRun, UpdatedTo = updatedTo, OpenWindow = !autostart && testClip == 0 };

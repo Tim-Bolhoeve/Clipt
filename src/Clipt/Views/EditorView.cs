@@ -23,26 +23,26 @@ public sealed class EditorView : UserControl, IDisposable
     readonly Grid _previewHost = new() { Background = Brand.Brush("Bg") };
     readonly Image _preview = new() { Stretch = Stretch.Uniform };
     readonly CropOverlay _crop = new();
-    readonly TextBlock _loading = new() { Text = "Clip laden…", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = Brand.Brush("Dim") };
+    readonly TextBlock _loading = new() { Text = T("Loading clip…", "Clip laden…"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = Brand.Brush("Dim") };
     readonly Timeline _timeline = new() { Margin = new Thickness(0, 10, 0, 0) };
-    readonly Button _play = new() { Content = "▶", Width = 46, FontSize = 15, Padding = new Thickness(0, 6, 0, 6), ToolTip = "Afspelen / pauze (spatie)" };
+    readonly Button _play = new() { Content = "▶", Width = 46, FontSize = 15, Padding = new Thickness(0, 6, 0, 6), ToolTip = T("Play / pause (space)", "Afspelen / pauze (spatie)") };
     readonly TextBlock _time = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 6, 0), FontFamily = Brand.Mono };
     readonly TextBlock _sel = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
-    readonly Button _cropBtn = Tool("Bijsnijden [C]", "Kader over het beeld slepen; Enter of C = klaar");
+    readonly Button _cropBtn = Tool(T("Crop [C]", "Bijsnijden [C]"), T("Drag a frame over the picture; Enter or C = done", "Kader over het beeld slepen; Enter of C = klaar"));
     readonly ComboBox _cropPreset = new() { MinWidth = 150, Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-    readonly Button _undoBtn = Glyph("\uE7A7", "Ongedaan maken (Ctrl+Z)"), _redoBtn = Glyph("\uE7A6", "Opnieuw (Ctrl+Y)");
+    readonly Button _undoBtn = Glyph("\uE7A7", T("Undo (Ctrl+Z)", "Ongedaan maken (Ctrl+Z)")), _redoBtn = Glyph("\uE7A6", T("Redo (Ctrl+Y)", "Opnieuw (Ctrl+Y)"));
     readonly StackPanel _mixer = new();
-    readonly Button _exportOriginal = new() { Content = "Exporteer origineel", Margin = new Thickness(0, 0, 0, 8) };
+    readonly Button _exportOriginal = new() { Content = T("Export original", "Exporteer origineel"), Margin = new Thickness(0, 0, 0, 8) };
     readonly Button _exportSmall = new() { Margin = new Thickness(0, 0, 0, 8), Style = Brand.Style("AccentButton") };
     readonly TextBlock _smallInfo = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap };
     readonly ProgressBar _progress = new() { Maximum = 1, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 6, 0, 6) };
     readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12 };
-    readonly Button _cancel = new() { Content = "Annuleren", Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(10, 4, 10, 4) };
-    readonly Button _showFile = new() { Content = "Map openen", Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 6, 0, 0) };
+    readonly Button _cancel = new() { Content = T("Cancel", "Annuleren"), Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(10, 4, 10, 4) };
+    readonly Button _showFile = new() { Content = T("Open folder", "Map openen"), Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 6, 0, 0) };
 
     static readonly (string Label, string Value, double? Aspect)[] CropPresets =
     {
-        ("Niet bijsnijden", "none", null), ("Vrij", "free", null), ("16:9", "16:9", 16.0 / 9), ("9:16 (Shorts/TikTok)", "9:16", 9.0 / 16),
+        (T("No crop", "Niet bijsnijden"), "none", null), (T("Free", "Vrij"), "free", null), ("16:9", "16:9", 16.0 / 9), ("9:16 (Shorts/TikTok)", "9:16", 9.0 / 16),
         ("1:1", "1:1", 1), ("4:3", "4:3", 4.0 / 3),
     };
 
@@ -77,7 +77,7 @@ public sealed class EditorView : UserControl, IDisposable
             Text = $"{Path.GetFileName(Path.GetDirectoryName(path))}  ·  {File.GetLastWriteTime(path):d MMM yyyy HH:mm}",
             FontSize = 16, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0),
         };
-        var delete = new Button { Content = "Verwijderen", Padding = new Thickness(10, 5, 10, 5), Style = (Style)FindResource("FlareButton") };
+        var delete = new Button { Content = T("Delete", "Verwijderen"), Padding = new Thickness(10, 5, 10, 5), Style = (Style)FindResource("FlareButton") };
         delete.Click += (_, _) => DeleteClip();
         var topBar = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
         DockPanel.SetDock(delete, Dock.Right);
@@ -93,12 +93,12 @@ public sealed class EditorView : UserControl, IDisposable
         var previewBorder = new Border { Child = _previewHost, CornerRadius = new CornerRadius(12), ClipToBounds = true, Background = (Brush)FindResource("Bg") };
 
         // Tool row
-        var setIn = Tool("Start hier [I]", "Begin van de clip op de afspeelkop");
-        var setOut = Tool("Einde hier [O]", "Einde van de clip op de afspeelkop");
-        var split = Tool("Knip [S]", "Knip op de afspeelkop");
-        var remove = Tool("Stuk weg/terug [Del]", "Het geselecteerde stuk (klik erop in de tijdlijn) eruit halen of terugzetten");
+        var setIn = Tool(T("Start here [I]", "Start hier [I]"), T("Start of the clip at the playhead", "Begin van de clip op de afspeelkop"));
+        var setOut = Tool(T("End here [O]", "Einde hier [O]"), T("End of the clip at the playhead", "Einde van de clip op de afspeelkop"));
+        var split = Tool(T("Cut [S]", "Knip [S]"), T("Cut at the playhead", "Knip op de afspeelkop"));
+        var remove = Tool(T("Remove/restore piece [Del]", "Stuk weg/terug [Del]"), T("Take the selected piece (click it in the timeline) out, or put it back", "Het geselecteerde stuk (klik erop in de tijdlijn) eruit halen of terugzetten"));
         split.Style = remove.Style = (Style)FindResource("FlareButton"); // cutting = Flare (BRAND.md §3)
-        var reset = Tool("Herstel alles", "Hele clip, geen knippen/bijsnijden, volumes 100%");
+        var reset = Tool(T("Reset all", "Herstel alles"), T("Whole clip, no cuts/crop, volumes 100%", "Hele clip, geen knippen/bijsnijden, volumes 100%"));
         _play.Click += (_, _) => TogglePlay();
         setIn.Click += (_, _) => SetIn();
         setOut.Click += (_, _) => SetOut();
@@ -212,7 +212,7 @@ public sealed class EditorView : UserControl, IDisposable
         catch (Exception e)
         {
             Log.Error("editor load", e);
-            _loading.Text = "Kan deze clip niet openen:\n" + e.Message;
+            _loading.Text = T("Cannot open this clip:\n", "Kan deze clip niet openen:\n") + e.Message;
         }
     }
 
@@ -272,23 +272,23 @@ public sealed class EditorView : UserControl, IDisposable
     {
         if (_info == null || _edit == null) return;
         int limit = App.Settings.SizeLimitMB;
-        _exportSmall.Content = $"Exporteer {limit} MB";
+        _exportSmall.Content = T($"Export {limit} MB", $"Exporteer {limit} MB");
         var (w, h, _, _) = _edit.CropPixels(_info);
         double len = _edit.Length;
         var plan = SmallPlan.Make(w, h, _info.Fps, len, limit);
         string text;
-        if (plan.TooLong) text = $"Te lang voor {limit} MB: maak de clip korter dan ± {plan.MaxSeconds:0} s.";
+        if (plan.TooLong) text = T($"Too long for {limit} MB: make the clip shorter than ± {plan.MaxSeconds:0} s.", $"Te lang voor {limit} MB: maak de clip korter dan ± {plan.MaxSeconds:0} s.");
         else
         {
-            text = $"{limit} MB-versie: {plan.Height}p{plan.Fps}, ± {plan.VideoKbps / 1000.0:0.0} Mbps video.";
-            if (plan.NextStepHint(w, h, _info.Fps, len, limit) is var (sec, label)) text += $" Knip nog ± {Math.Ceiling(sec):0} s weg voor {label}.";
+            text = T($"{limit} MB version: {plan.Height}p{plan.Fps}, ± {plan.VideoKbps / 1000.0:0.0} Mbps video.", $"{limit} MB-versie: {plan.Height}p{plan.Fps}, ± {plan.VideoKbps / 1000.0:0.0} Mbps video.");
+            if (plan.NextStepHint(w, h, _info.Fps, len, limit) is var (sec, label)) text += T($" Cut ± {Math.Ceiling(sec):0} s more for {label}.", $" Knip nog ± {Math.Ceiling(sec):0} s weg voor {label}.");
         }
         _smallInfo.Text = text;
         _exportSmall.IsEnabled = !plan.TooLong && !Busy && _player != null;
         string size = _edit.Crop != null ? $"  ·  {w}×{h}" : "";
         // Selection length is a standout number: Space Grotesk (BRAND.md §4).
         _sel.Inlines.Clear();
-        _sel.Inlines.Add(new System.Windows.Documents.Run("Lengte ") { Foreground = (Brush)FindResource("Dim") });
+        _sel.Inlines.Add(new System.Windows.Documents.Run(T("Length ", "Lengte ")) { Foreground = (Brush)FindResource("Dim") });
         _sel.Inlines.Add(new System.Windows.Documents.Run(Timeline.Format(len)) { FontFamily = Brand.Display, FontWeight = FontWeights.SemiBold, FontSize = 15 });
         if (size.Length > 0) _sel.Inlines.Add(new System.Windows.Documents.Run(size) { Foreground = (Brush)FindResource("Dim") });
         _undoBtn.IsEnabled = _undo.Count > 0 || _commitTimer.IsEnabled;
@@ -355,7 +355,7 @@ public sealed class EditorView : UserControl, IDisposable
             row.ColumnDefinitions.Add(new ColumnDefinition());
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(52) });
             var on = new CheckBox { Content = tracks[i].Title, IsChecked = !_edit!.Muted[i], Style = (Style)FindResource("Switch"), ToolTip = "Spoor aan/uit" };
-            var solo = new Button { Content = "S", Width = 28, Padding = new Thickness(0, 3, 0, 3), Margin = new Thickness(12, 0, 0, 0), ToolTip = "Solo: alleen dit spoor horen" };
+            var solo = new Button { Content = "S", Width = 28, Padding = new Thickness(0, 3, 0, 3), Margin = new Thickness(12, 0, 0, 0), ToolTip = T("Solo: hear only this track", "Solo: alleen dit spoor horen") };
             void ShowSolo() { if (_edit!.Solo[idx]) solo.Style = (Style)FindResource("ActiveButton"); else solo.ClearValue(StyleProperty); }
             ShowSolo();
             var slider = new Slider { Minimum = 0, Maximum = 200, Value = _edit.Volumes[i] * 100, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 10, 0), ToolTip = "Rechtsklik = 100%", IsMoveToPointEnabled = true, Foreground = (Brush)FindResource("Tide") };
@@ -422,7 +422,7 @@ public sealed class EditorView : UserControl, IDisposable
     {
         if (_player == null || _edit == null) return;
         double t = Math.Round(_player.Position, 3);
-        if (t <= _edit.In + 0.1 || t >= _edit.Out - 0.1 || _edit.Splits.Any(s => Math.Abs(s - t) < 0.1)) { Hint("Hier kan niet geknipt worden (te dicht bij een rand of knip)."); return; }
+        if (t <= _edit.In + 0.1 || t >= _edit.Out - 0.1 || _edit.Splits.Any(s => Math.Abs(s - t) < 0.1)) { Hint(T("Can't cut here (too close to an edge or cut).", "Hier kan niet geknipt worden (te dicht bij een rand of knip).")); return; }
         _edit.Splits.Add(t);
         _edit.Splits.Sort();
         _selT = t + 0.001; // select the piece right of the cut
@@ -440,7 +440,7 @@ public sealed class EditorView : UserControl, IDisposable
         if (_edit.Kept().Count == 0)
         {
             _edit.ToggleRemoved(a, b);
-            Hint("Er moet minstens één stuk overblijven.");
+            Hint(T("At least one piece has to stay.", "Er moet minstens één stuk overblijven."));
             return;
         }
         if (!wasRemoved && _player.Position >= a && _player.Position < b) _player.Seek(Math.Min(b, _edit.Out - 0.01));
@@ -476,7 +476,7 @@ public sealed class EditorView : UserControl, IDisposable
 
     void UpdateCropButton()
     {
-        _cropBtn.Content = _crop.Editing ? "Klaar [C]" : "Bijsnijden [C]";
+        _cropBtn.Content = _crop.Editing ? T("Done [C]", "Klaar [C]") : T("Crop [C]", "Bijsnijden [C]");
         if (_crop.Editing) _cropBtn.Style = (Style)FindResource("ActiveButton"); // the Volt surface is reserved for the export button
         else _cropBtn.ClearValue(StyleProperty); // back to the theme's implicit button style
         _cropBtn.Padding = new Thickness(10, 5, 10, 5);
@@ -569,7 +569,7 @@ public sealed class EditorView : UserControl, IDisposable
         _player?.Dispose(); // release the file before it goes to the recycle bin
         _player = null;
         if (LibraryView.ConfirmDelete(Window.GetWindow(this)!, _path)) _back();
-        else { _loading.Visibility = Visibility.Visible; _loading.Text = "Clip laden…"; SetEnabled(false); _ = LoadAsync(); }
+        else { _loading.Visibility = Visibility.Visible; _loading.Text = T("Loading clip…", "Clip laden…"); SetEnabled(false); _ = LoadAsync(); }
     }
 
     // ---------- export ----------
@@ -585,10 +585,10 @@ public sealed class EditorView : UserControl, IDisposable
         string baseName = Path.GetFileNameWithoutExtension(_path);
         var dlg = new SaveFileDialog
         {
-            Title = small ? $"{s.SizeLimitMB} MB-versie opslaan" : "Clip opslaan",
+            Title = small ? T($"Save {s.SizeLimitMB} MB version", $"{s.SizeLimitMB} MB-versie opslaan") : T("Save clip", "Clip opslaan"),
             InitialDirectory = folder,
             FileName = small ? $"{baseName} ({s.SizeLimitMB}MB).mp4" : $"{baseName}.mp4",
-            Filter = "MP4-video (*.mp4)|*.mp4",
+            Filter = T("MP4 video (*.mp4)|*.mp4", "MP4-video (*.mp4)|*.mp4"),
             DefaultExt = ".mp4",
             AddExtension = true,
             OverwritePrompt = true,
@@ -597,7 +597,7 @@ public sealed class EditorView : UserControl, IDisposable
         string output = dlg.FileName;
         if (string.Equals(Path.GetFullPath(output), Path.GetFullPath(_path), StringComparison.OrdinalIgnoreCase))
         {
-            _status.Text = "Kies een andere naam: dit is de originele clip zelf.";
+            _status.Text = T("Pick another name: this is the original clip itself.", "Kies een andere naam: dit is de originele clip zelf.");
             return;
         }
         s.LastExportFolder = Path.GetDirectoryName(output)!;
@@ -610,7 +610,7 @@ public sealed class EditorView : UserControl, IDisposable
         _progress.Visibility = Visibility.Visible;
         _showFile.Visibility = Visibility.Collapsed;
         _status.Foreground = (Brush)FindResource("Text");
-        _status.Text = small ? $"Bezig met {s.SizeLimitMB} MB-versie (2 passes)…" : "Bezig met exporteren…";
+        _status.Text = small ? T($"Making the {s.SizeLimitMB} MB version (2 passes)…", $"Bezig met {s.SizeLimitMB} MB-versie (2 passes)…") : T("Exporting…", "Bezig met exporteren…");
         SetEnabled(true);
         var sw = Stopwatch.StartNew();
         var progress = new Progress<double>(p => _progress.Value = p);
@@ -632,13 +632,13 @@ public sealed class EditorView : UserControl, IDisposable
                 try { Clipboard.SetFileDropList(new StringCollection { output }); clip = true; }
                 catch (Exception e) { Log.Warn($"clipboard: {e.Message}"); }
             }
-            _status.Text = (clip ? "Opgeslagen en op klembord gezet" : "Opgeslagen") + extra + $" in {sw.Elapsed.TotalSeconds:0} s.";
+            _status.Text = (clip ? T("Saved and copied to the clipboard", "Opgeslagen en op klembord gezet") : T("Saved", "Opgeslagen")) + extra + T($" in {sw.Elapsed.TotalSeconds:0} s.", $" in {sw.Elapsed.TotalSeconds:0} s.");
             _showFile.Visibility = Visibility.Visible;
             Log.Info($"exported {output} in {sw.Elapsed.TotalSeconds:0.0}s");
         }
         catch (OperationCanceledException)
         {
-            _status.Text = "Export geannuleerd.";
+            _status.Text = T("Export cancelled.", "Export geannuleerd.");
             try { File.Delete(output); } catch { }
         }
         catch (Exception e)

@@ -58,14 +58,14 @@ public sealed unsafe class RecorderApp : IDisposable
         catch (Exception e)
         {
             Log.Error("start failed", e);
-            _tray.Notify("Clipt kan niet opnemen", e.Message, error: true);
+            _tray.Notify(T("Clipt can't record", "Clipt kan niet opnemen"), e.Message, error: true);
         }
         RegisterHotkey();
 
         if (AppUpdate.IsInstalled)
         {
             AppUpdate.SetAutostart(_settings.StartWithWindows);
-            if (UpdatedTo != null) _tray.Notify("Clipt bijgewerkt", $"Je hebt nu versie {UpdatedTo}.");
+            if (UpdatedTo != null) _tray.Notify(T("Clipt updated", "Clipt bijgewerkt"), T($"You now have version {UpdatedTo}.", $"Je hebt nu versie {UpdatedTo}."));
             if (FirstRun || OpenWindow) OpenUi(null);
         }
         new Thread(WaitForQuitSignal) { IsBackground = true, Name = "quit-signal" }.Start();
@@ -109,11 +109,11 @@ public sealed unsafe class RecorderApp : IDisposable
             return;
         }
         int err = Marshal.GetLastWin32Error();
-        string why = hk == null ? $"'{_settings.Hotkey}' is geen geldige toetscombinatie"
-            : $"{_settings.Hotkey} wordt al door een ander programma gebruikt (bijv. de NVIDIA-overlay)";
+        string why = hk == null ? T($"'{_settings.Hotkey}' is not a valid key combination", $"'{_settings.Hotkey}' is geen geldige toetscombinatie")
+            : T($"{_settings.Hotkey} is already used by another program (e.g. the NVIDIA overlay)", $"{_settings.Hotkey} wordt al door een ander programma gebruikt (bijv. de NVIDIA-overlay)");
         Log.Warn($"hotkey not registered: {why} (err {err})");
         _tray.HotkeyLabel = "";
-        _tray.Notify("Sneltoets werkt niet", why + ". Kies een andere in de instellingen.", error: true);
+        _tray.Notify(T("Hotkey doesn't work", "Sneltoets werkt niet"), why + T(". Pick another one in Settings.", ". Kies een andere in de instellingen."), error: true);
     }
 
     /// <summary>Before 0.5.1 the buffer was &lt;main folder&gt;\buffer: delete only our own segment files there, then the folder if empty.</summary>
@@ -157,7 +157,7 @@ public sealed unsafe class RecorderApp : IDisposable
 
         _audio.Start();
         _video.Start();
-        _tray.SetTooltip($"Clipt — {_settings.Hotkey} om te clippen");
+        UpdateTooltip();
         Log.Info("recording");
         new Thread(() => { Thread.Sleep(5000); LogMemory("5 s after start"); }) { IsBackground = true }.Start();
     }
@@ -179,6 +179,8 @@ public sealed unsafe class RecorderApp : IDisposable
         _reloadTimer = new System.Threading.Timer(_ => _tray.Invoke(Reload), null, 600, Timeout.Infinite);
     }
 
+    void UpdateTooltip() => _tray.SetTooltip(T($"Clipt — {_settings.Hotkey} to clip", $"Clipt — {_settings.Hotkey} om te clippen"));
+
     void Reload()
     {
         Settings next;
@@ -186,7 +188,9 @@ public sealed unsafe class RecorderApp : IDisposable
         catch (Exception e) { Log.Warn($"reload failed: {e.Message}"); return; }
         var prev = _settings;
         _settings = next;
+        if (next.Language != prev.Language) Lang.Apply(next.Language);
         if (next.Hotkey != prev.Hotkey) RegisterHotkey();
+        if (next.Hotkey != prev.Hotkey || next.Language != prev.Language) UpdateTooltip();
         if (next.StartWithWindows != prev.StartWithWindows && AppUpdate.IsInstalled) AppUpdate.SetAutostart(next.StartWithWindows);
         if (next.CaptureDiffers(prev) || _video == null)
         {
@@ -196,7 +200,7 @@ public sealed unsafe class RecorderApp : IDisposable
             catch (Exception e)
             {
                 Log.Error("restart failed", e);
-                _tray.Notify("Clipt kan niet opnemen", e.Message, error: true);
+                _tray.Notify(T("Clipt can't record", "Clipt kan niet opnemen"), e.Message, error: true);
             }
         }
         else if (_saver != null) _saver.Settings = next;
@@ -204,7 +208,7 @@ public sealed unsafe class RecorderApp : IDisposable
 
     void SaveClip()
     {
-        if (_saver == null) { _tray.Notify("Clipt", "Er wordt niet opgenomen.", error: true); return; }
+        if (_saver == null) { _tray.Notify("Clipt", T("Not recording.", "Er wordt niet opgenomen."), error: true); return; }
         Log.Info("clip requested");
         _saver.SaveAsync(
             path => _tray.Invoke(() =>
@@ -212,10 +216,10 @@ public sealed unsafe class RecorderApp : IDisposable
                 _lastClip = path;
                 if (_settings.ClipSound) ClipSound.Play();
                 var len = TimeSpan.FromSeconds(_settings.SecondsBack + _settings.SecondsAfter);
-                _tray.Notify("Clip opgeslagen", $"{Path.GetFileName(Path.GetDirectoryName(path))} · {(int)len.TotalMinutes}:{len.Seconds:00} — klik om te bewerken");
+                _tray.Notify(T("Clip saved", "Clip opgeslagen"), $"{Path.GetFileName(Path.GetDirectoryName(path))} · {(int)len.TotalMinutes}:{len.Seconds:00} — " + T("click to edit", "klik om te bewerken"));
                 CheckStorage();
             }),
-            err => _tray.Invoke(() => _tray.Notify("Clip mislukt", err, error: true)));
+            err => _tray.Invoke(() => _tray.Notify(T("Clip failed", "Clip mislukt"), err, error: true)));
     }
 
     DateTime _lastStorageWarning = DateTime.MinValue;
@@ -234,8 +238,9 @@ public sealed unsafe class RecorderApp : IDisposable
                 else if (bytes > s.MaxStorageGB * 1_000_000_000L && DateTime.Now - _lastStorageWarning > TimeSpan.FromDays(1))
                 {
                     _lastStorageWarning = DateTime.Now;
-                    _tray.Invoke(() => _tray.Notify("Clipt: map bijna vol",
-                        $"Je clips nemen {ClipStorage.FormatBytes(bytes)} in (limiet {s.MaxStorageGB} GB). Ruim op, of zet automatisch opruimen aan in Instellingen."));
+                    _tray.Invoke(() => _tray.Notify(T("Clipt: folder almost full", "Clipt: map bijna vol"),
+                        T($"Your clips take {ClipStorage.FormatBytes(bytes)} (limit {s.MaxStorageGB} GB). Clean up, or turn on automatic cleanup in Settings.",
+                          $"Je clips nemen {ClipStorage.FormatBytes(bytes)} in (limiet {s.MaxStorageGB} GB). Ruim op, of zet automatisch opruimen aan in Instellingen.")));
                 }
             }
             catch (Exception e) { Log.Warn($"storage check: {e.Message}"); }
@@ -270,7 +275,7 @@ public sealed unsafe class RecorderApp : IDisposable
             ProcessStartInfo psi;
             if (File.Exists(exe)) psi = new ProcessStartInfo(exe, args);
             else if (File.Exists(dll)) psi = new ProcessStartInfo(Environment.ProcessPath!, $"exec \"{dll}\" {args}");
-            else { error?.Invoke("Het Clipt-venster is niet gevonden."); return; }
+            else { error?.Invoke(T("The Clipt window was not found.", "Het Clipt-venster is niet gevonden.")); return; }
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
             Process.Start(psi);

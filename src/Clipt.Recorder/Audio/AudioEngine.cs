@@ -1,4 +1,4 @@
-using Clipt.Core;
+﻿using Clipt.Core;
 using Clipt.Core.Audio;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -125,7 +125,7 @@ internal sealed class AudioEngine : IDisposable
     readonly Settings _settings;
     public AudioTrack Desktop { get; } = new("Desktop", 192_000);
     public AudioTrack Discord { get; } = new("Discord", 160_000);
-    public AudioTrack Mic { get; } = new("Microfoon", 160_000);
+    public AudioTrack Mic { get; } = new("Microphone", 160_000); // track title in the clip; the editor shows it in the UI language
     public IReadOnlyList<AudioTrack> Tracks => new[] { Desktop, Discord, Mic };
 
     Thread? _pump, _manager;

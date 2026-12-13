@@ -12,4 +12,8 @@
     <OutputPath>$(MSBuildThisFileDirectory)..\build\$(Configuration)\$(MSBuildProjectName)\</OutputPath>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- T("English", "Nederlands") everywhere: see Clipt.Core/Lang.cs -->
+    <Using Include="Clipt.Core.Lang" Static="true" />
+  </ItemGroup>
 </Project>

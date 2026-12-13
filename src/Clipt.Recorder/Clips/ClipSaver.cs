@@ -1,4 +1,4 @@
-using Clipt.Core;
+﻿using Clipt.Core;
 using Clipt.Core.Audio;
 using System.Diagnostics;
 using System.Text;
@@ -53,7 +53,7 @@ public sealed class ClipSaver
         // Wait until the segment containing 'end' has been closed (≤ 1 s, keyframe interval).
         while (_ring.LastEnd < end && sw.Elapsed.TotalSeconds < _settings.SecondsAfter + 5) Thread.Sleep(50);
         var segs = _ring.Segments(start, end);
-        if (segs.Count == 0) throw new InvalidOperationException("Nog niets opgenomen");
+        if (segs.Count == 0) throw new InvalidOperationException(T("Nothing recorded yet", "Nog niets opgenomen"));
         double clipStart = segs[0].Start;
         double duration = Math.Min(end, segs[^1].End) - clipStart;
 
@@ -106,7 +106,7 @@ public sealed class ClipSaver
         };
         using var p = Process.Start(psi)!;
         string err = p.StandardError.ReadToEnd();
-        if (!p.WaitForExit(60_000)) { p.Kill(); throw new TimeoutException("ffmpeg duurde te lang"); }
+        if (!p.WaitForExit(60_000)) { p.Kill(); throw new TimeoutException(T("ffmpeg took too long", "ffmpeg duurde te lang")); }
         if (p.ExitCode != 0) throw new InvalidOperationException("ffmpeg: " + err.Trim());
     }
 

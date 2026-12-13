@@ -1,4 +1,4 @@
-using Clipt.Core;
+﻿using Clipt.Core;
 using Clipt.Core.Audio;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -7,12 +7,12 @@ using System.Text;
 namespace Clipt.Recorder.Clips;
 
 /// <summary>
-/// Folder name for a clip: the fullscreen app in the foreground (usually a game), otherwise "Bureaublad".
+/// Folder name for a clip: the fullscreen app in the foreground (usually a game), otherwise "Desktop" ("Bureaublad" in Dutch).
 /// Name preference: window title → product name → process name.
 /// </summary>
 public static class GameDetector
 {
-    public const string Desktop = "Bureaublad";
+    public static string Desktop => T("Desktop", "Bureaublad");
 
     static readonly HashSet<string> NotGames = new(StringComparer.OrdinalIgnoreCase)
     {

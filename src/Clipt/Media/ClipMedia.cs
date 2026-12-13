@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using Clipt.Core;
 using FFmpeg.AutoGen;
 using static FFmpeg.AutoGen.ffmpeg;
@@ -36,8 +36,10 @@ public sealed record ClipInfo(string Path, double Duration, int Width, int Heigh
                 }
                 else if (par->codec_type == AVMediaType.AVMEDIA_TYPE_AUDIO)
                 {
-                    string title = Tag(st->metadata, "title") ?? Tag(st->metadata, "handler_name") ?? $"Spoor {aIndex + 1}";
-                    if (title is "SoundHandler" or "Sound Media Handler") title = $"Spoor {aIndex + 1}";
+                    string title = Tag(st->metadata, "title") ?? Tag(st->metadata, "handler_name") ?? "";
+                    if (title is "" or "SoundHandler" or "Sound Media Handler") title = T($"Track {aIndex + 1}", $"Spoor {aIndex + 1}");
+                    // Older clips name the mic track in Dutch; show it in the UI language.
+                    if (title is "Microfoon" or "Microphone") title = T("Microphone", "Microfoon");
                     audio.Add(new AudioTrackInfo(aIndex++, title));
                 }
             }

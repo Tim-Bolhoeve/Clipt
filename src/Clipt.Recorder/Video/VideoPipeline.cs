@@ -1,4 +1,4 @@
-using Clipt.Core;
+﻿using Clipt.Core;
 using Clipt.Core.Audio;
 using System.Runtime.InteropServices;
 using Vortice.Direct3D;
@@ -85,7 +85,7 @@ public sealed unsafe class VideoPipeline : IDisposable
                 }
             }
         }
-        if (fallbackOutput == null) throw new InvalidOperationException("Geen scherm gevonden om op te nemen");
+        if (fallbackOutput == null) throw new InvalidOperationException(T("No screen found to record", "Geen scherm gevonden om op te nemen"));
         if (_settings.Monitor != "primary") Log.Warn($"monitor '{_settings.Monitor}' not found, using primary");
         _adapter = fallbackAdapter;
         _output = fallbackOutput.QueryInterface<IDXGIOutput1>();
@@ -180,7 +180,7 @@ public sealed unsafe class VideoPipeline : IDisposable
             catch (Exception e)
             {
                 Log.Error("video loop", e);
-                if (++failures >= 5) { OnFatal?.Invoke("Opname gestopt: " + e.Message); break; }
+                if (++failures >= 5) { OnFatal?.Invoke(T("Recording stopped: ", "Opname gestopt: ") + e.Message); break; }
                 Thread.Sleep(1000);
                 try { StartDuplication(); } catch (Exception e2) { Log.Warn($"restart duplication: {e2.Message}"); }
                 frame = (long)Math.Ceiling(Clock.Now * Fps);

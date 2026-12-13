@@ -38,6 +38,8 @@ public sealed class Settings
     public bool AutoCleanup { get; set; } = false;
     /// <summary>Start the recorder when Windows starts (installed builds only).</summary>
     public bool StartWithWindows { get; set; } = true;
+    /// <summary>UI language: "en" (default) or "nl".</summary>
+    public string Language { get; set; } = "en";
     /// <summary>"system" (default: follow the Windows light/dark app mode), "dark" or "light".</summary>
     public string Theme { get; set; } = "system";
     /// <summary>Extra process names (without .exe) left out of the desktop track. UI for this comes after v1.</summary>

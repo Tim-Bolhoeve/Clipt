@@ -11,7 +11,7 @@ Clipt is een lichte clip-tool voor Windows (à la ShadowPlay): Alt+Z slaat de la
 - Donker + licht thema (standaard: zoals Windows; zie `BRAND.md` §3b). Ink-tinten als achtergrond, **Volt** `#D4FF3A` = hoofdaccent, **Flare** `#FF4F7B` = opnemen/knippen/verwijderen/fout.
 - Tekst op Volt of Flare is altijd donker (`#110E1C`), nooit wit.
 - Geen hardcoded kleuren in code: altijd de brushes uit `Theme.xaml`.
-- UI-teksten in het Nederlands, je/jij, kort. Knoppen zijn werkwoorden.
+- UI standaard Engels, Nederlands als keuze: elke tekst als `T("English", "Nederlands")` (`Clipt.Core/Lang.cs`). Kort, je/you, knoppen zijn werkwoorden.
 
 ## Openstaand
 - Huisstijl ingevoerd (2026-12-13). Kan niet in WPF: letterspatiëring +8% voor H2 (TextBlock kent geen letter-spacing). Nog niet gedaan: de "clip opgeslagen"-puls (§5).

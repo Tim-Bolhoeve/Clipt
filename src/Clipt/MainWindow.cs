@@ -30,8 +30,8 @@ public sealed class MainWindow : Window
 
         var nav = new StackPanel { Margin = new Thickness(12, 20, 12, 12) };
         nav.Children.Add(Wordmark());
-        _navClips = NavButton("Clips", () => ShowLibrary());
-        _navSettings = NavButton("Instellingen", ShowSettings);
+        _navClips = NavButton(T("Clips", "Clips"), () => ShowLibrary());
+        _navSettings = NavButton(T("Settings", "Instellingen"), ShowSettings);
         nav.Children.Add(_navClips);
         nav.Children.Add(_navSettings);
 
@@ -74,7 +74,7 @@ public sealed class MainWindow : Window
     bool LeaveEditor()
     {
         if (_editor == null) return true;
-        if (_editor.Busy && MessageBox.Show(this, "Er loopt nog een export. Annuleren?", "Clipt", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+        if (_editor.Busy && MessageBox.Show(this, T("An export is still running. Cancel it?", "Er loopt nog een export. Annuleren?"), "Clipt", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
             return false;
         _editor.Dispose();
         _editor = null;

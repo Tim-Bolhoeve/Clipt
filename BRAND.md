@@ -171,11 +171,12 @@ Let op: `Accent` was rood en is nu Volt. Loop alle plekken na waar `Accent` gebr
 
 ## 7. Schrijfstijl
 
-- Nederlands, je/jij, informeel maar duidelijk. Korte zinnen.
-- Knoppen zijn werkwoorden: "Exporteer", "Knip", "Open map". Niet "OK" als er een beter woord is.
-- Merk-uitdrukking: **"Clip het."** (mag op splash, installer, README; niet overal herhalen).
-- Geen jargon in de UI waar het niet hoeft: "10 MB-versie voor Discord" i.p.v. "bitrate-limiet".
-- Foutmeldingen: zeg wat er mis is en wat je kunt doen. Geen "Er is een fout opgetreden".
+- **Taal:** de app is standaard Engels; Nederlands is te kiezen in Instellingen → Appearance → Language / Taal (sinds 0.5.3). Elke tekst staat in de code als `T("English", "Nederlands")`: schrijf altijd beide.
+- Nederlands: je/jij, informeel maar duidelijk. Engels: you, net zo informeel. Korte zinnen.
+- Knoppen zijn werkwoorden: "Export" / "Exporteer", "Cut" / "Knip", "Open folder" / "Open map". Niet "OK" als er een beter woord is.
+- Merk-uitdrukking: **"Clip it."** / **"Clip het."** (mag op splash, installer, README; niet overal herhalen).
+- Geen jargon in de UI waar het niet hoeft: "10 MB version for Discord" i.p.v. "bitrate limit".
+- Foutmeldingen: zeg wat er mis is en wat je kunt doen. Geen "An error occurred".
 
 ## 8. Checklist bij invoeren van deze huisstijl
 

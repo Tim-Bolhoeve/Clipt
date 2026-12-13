@@ -22,7 +22,8 @@ public sealed class LibraryView : UserControl
     readonly Dictionary<string, double> _durations = new(StringComparer.OrdinalIgnoreCase);
     List<FileInfo> _all = new();
     HashSet<string> _favs = new();
-    const string AllClips = "Alle clips", Favorites = "★ Favorieten";
+    static string AllClips => T("All clips", "Alle clips");
+    static string Favorites => T("★ Favorites", "★ Favorieten");
     readonly DispatcherTimer _debounce;
     FileSystemWatcher? _watcher;
     string _watched = "";
@@ -35,11 +36,11 @@ public sealed class LibraryView : UserControl
         _debounce.Tick += (_, _) => { _debounce.Stop(); Refresh(); };
 
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 14) };
-        var folderBtn = new Button { Content = "Map openen", Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        var folderBtn = new Button { Content = T("Open folder", "Map openen"), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         folderBtn.Click += (_, _) => OpenFolder(App.Settings.ClipsFolder);
         // Search box with a placeholder.
         var searchHost = new Grid { VerticalAlignment = VerticalAlignment.Center };
-        var placeholder = new TextBlock { Text = "Zoeken…", Foreground = (Brush)FindResource("Faint"), Margin = new Thickness(18, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+        var placeholder = new TextBlock { Text = T("Search…", "Zoeken…"), Foreground = (Brush)FindResource("Faint"), Margin = new Thickness(18, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
         searchHost.Children.Add(_search);
         searchHost.Children.Add(placeholder);
         _search.TextChanged += (_, _) => { placeholder.Visibility = _search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed; ShowCards(); };
@@ -86,8 +87,8 @@ public sealed class LibraryView : UserControl
         long total = _all.Sum(f => f.Length);
         int limit = App.Settings.MaxStorageGB;
         bool over = limit > 0 && total > limit * 1_000_000_000L;
-        _usage.Text = $"{_all.Count} clip{(_all.Count == 1 ? "" : "s")} · {ClipStorage.FormatBytes(total)}" + (limit > 0 ? $" van {limit} GB" : "") +
-                      (over ? (App.Settings.AutoCleanup ? " — oudste worden opgeruimd" : " — boven de limiet, ruim op") : "");
+        _usage.Text = $"{_all.Count} clip{(_all.Count == 1 ? "" : "s")} · {ClipStorage.FormatBytes(total)}" + (limit > 0 ? T($" of {limit} GB", $" van {limit} GB") : "") +
+                      (over ? (App.Settings.AutoCleanup ? T(" — oldest are being cleaned up", " — oudste worden opgeruimd") : T(" — over the limit, clean up", " — boven de limiet, ruim op")) : "");
         _usage.Foreground = over ? (Brush)FindResource("Flare") : (Brush)FindResource("Dim");
 
         // Filter list: all, favourites, then every game folder.
@@ -119,8 +120,8 @@ public sealed class LibraryView : UserControl
         _cards.Children.Clear();
         foreach (var c in shown) _cards.Children.Add(Card(c));
         _empty.Text = _all.Count == 0
-            ? $"Nog geen clips. Druk op {App.Settings.Hotkey} in een game."
-            : "Geen clips met dit filter.";
+            ? T($"No clips yet. Press {App.Settings.Hotkey} in a game.", $"Nog geen clips. Druk op {App.Settings.Hotkey} in een game.")
+            : T("No clips match this filter.", "Geen clips met dit filter.");
         _emptyBox.Visibility = shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -139,7 +140,7 @@ public sealed class LibraryView : UserControl
             Content = new TextBlock { Text = "\uE74D", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 14, Foreground = (Brush)FindResource("Flare") },
             Style = (Style)FindResource("ScrimButton"),
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(6),
-            ToolTip = "Verwijderen", Visibility = Visibility.Collapsed,
+            ToolTip = T("Delete", "Verwijderen"), Visibility = Visibility.Collapsed,
         };
         trash.Click += (_, e) => { e.Handled = true; if (ConfirmDelete(Window.GetWindow(this)!, f.FullName)) Refresh(); };
         trash.MouseLeftButtonUp += (_, e) => e.Handled = true;
@@ -150,7 +151,7 @@ public sealed class LibraryView : UserControl
         {
             Content = starText, Style = (Style)FindResource("ScrimButton"),
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(6),
-            ToolTip = fav ? "Favoriet (wordt nooit automatisch opgeruimd)" : "Favoriet maken", Visibility = fav ? Visibility.Visible : Visibility.Collapsed,
+            ToolTip = fav ? T("Favorite (never cleaned up automatically)", "Favoriet (wordt nooit automatisch opgeruimd)") : T("Make favorite", "Favoriet maken"), Visibility = fav ? Visibility.Visible : Visibility.Collapsed,
         };
         star.Click += (_, e) =>
         {
@@ -192,9 +193,9 @@ public sealed class LibraryView : UserControl
         };
 
         var menu = new ContextMenu();
-        menu.Items.Add(MenuItem("Bewerken", () => _open(f.FullName)));
-        menu.Items.Add(MenuItem("Tonen in Verkenner", () => Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{f.FullName}\"") { UseShellExecute = true })));
-        menu.Items.Add(MenuItem("Verwijderen…", () => { if (ConfirmDelete(Window.GetWindow(this)!, f.FullName)) Refresh(); }));
+        menu.Items.Add(MenuItem(T("Edit", "Bewerken"), () => _open(f.FullName)));
+        menu.Items.Add(MenuItem(T("Show in Explorer", "Tonen in Verkenner"), () => Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{f.FullName}\"") { UseShellExecute = true })));
+        menu.Items.Add(MenuItem(T("Delete…", "Verwijderen…"), () => { if (ConfirmDelete(Window.GetWindow(this)!, f.FullName)) Refresh(); }));
         card.ContextMenu = menu;
 
         _ = LoadAsync(f.FullName, img, dur, durBox, _durations);
@@ -223,7 +224,7 @@ public sealed class LibraryView : UserControl
     /// <summary>Asks, then moves the clip (and its edit file) to the recycle bin. True when it is gone.</summary>
     public static bool ConfirmDelete(Window owner, string path)
     {
-        if (MessageBox.Show(owner, $"'{Path.GetFileName(path)}' naar de prullenbak verplaatsen?", "Clip verwijderen",
+        if (MessageBox.Show(owner, T($"Move '{Path.GetFileName(path)}' to the recycle bin?", $"'{Path.GetFileName(path)}' naar de prullenbak verplaatsen?"), T("Delete clip", "Clip verwijderen"),
                 MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return false;
         try
         {

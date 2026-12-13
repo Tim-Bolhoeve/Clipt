@@ -15,7 +15,7 @@ public sealed class UpdateWindow : Window
     readonly UpdateInfo _info;
     readonly Func<bool> _busy;
     readonly Button _update = new() { Content = "Update", MinWidth = 110 };
-    readonly Button _later = new() { Content = "Later", MinWidth = 90, Margin = new Thickness(8, 0, 0, 0) };
+    readonly Button _later = new() { Content = T("Later", "Later"), MinWidth = 90, Margin = new Thickness(8, 0, 0, 0) };
     readonly ProgressBar _progress = new() { Maximum = 100, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 14, 0, 0) };
     readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0), FontSize = 12 };
     bool _working;
@@ -25,7 +25,7 @@ public sealed class UpdateWindow : Window
     {
         _info = info;
         _busy = busy;
-        Title = "Clipt: nieuwe versie";
+        Title = T("Clipt: new version", "Clipt: nieuwe versie");
         Width = 460; SizeToContent = SizeToContent.Height; ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = (Brush)FindResource("Bg");
@@ -37,10 +37,10 @@ public sealed class UpdateWindow : Window
 
         string newV = info.TargetFullRelease.Version.ToString();
         var root = new StackPanel { Margin = new Thickness(22, 18, 22, 18) };
-        root.Children.Add(new TextBlock { Text = "Nieuwe versie beschikbaar", FontFamily = Brand.Display, FontSize = 20, FontWeight = FontWeights.Bold });
+        root.Children.Add(new TextBlock { Text = T("New version available", "Nieuwe versie beschikbaar"), FontFamily = Brand.Display, FontSize = 20, FontWeight = FontWeights.Bold });
         root.Children.Add(new TextBlock
         {
-            Text = $"Clipt {newV} (je hebt {AppUpdate.Version})", Foreground = (Brush)FindResource("Dim"), Margin = new Thickness(0, 4, 0, 12),
+            Text = T($"Clipt {newV} (you have {AppUpdate.Version})", $"Clipt {newV} (je hebt {AppUpdate.Version})"), Foreground = (Brush)FindResource("Dim"), Margin = new Thickness(0, 4, 0, 12),
         });
         string notes = (info.TargetFullRelease.NotesMarkdown ?? "").Trim();
         if (notes.Length > 0)
@@ -51,7 +51,7 @@ public sealed class UpdateWindow : Window
             });
         root.Children.Add(new TextBlock
         {
-            Text = "Bij Update sluit Clipt even af, werkt zichzelf bij en start daarna weer op. Je clips en instellingen blijven staan.",
+            Text = T("On Update, Clipt closes briefly, updates itself and starts again. Your clips and settings stay.", "Bij Update sluit Clipt even af, werkt zichzelf bij en start daarna weer op. Je clips en instellingen blijven staan."),
             TextWrapping = TextWrapping.Wrap, Foreground = (Brush)FindResource("Dim"), FontSize = 12, Margin = new Thickness(0, 12, 0, 0),
         });
         root.Children.Add(_progress);
@@ -78,19 +78,19 @@ public sealed class UpdateWindow : Window
         if (_busy())
         {
             _status.Foreground = (Brush)FindResource("Flare");
-            _status.Text = "Er loopt nog een export. Wacht tot die klaar is en klik dan op Update.";
+            _status.Text = T("An export is still running. Wait until it is done, then click Update.", "Er loopt nog een export. Wacht tot die klaar is en klik dan op Update.");
             return;
         }
         _working = true;
         _update.IsEnabled = _later.IsEnabled = false;
         _progress.Visibility = Visibility.Visible;
         _status.Foreground = (Brush)FindResource("Text");
-        _status.Text = "Downloaden…";
+        _status.Text = T("Downloading…", "Downloaden…");
         try
         {
             var m = AppUpdate.Manager();
-            await m.DownloadUpdatesAsync(_info, p => Dispatcher.BeginInvoke(() => { _progress.Value = p; _status.Text = $"Downloaden… {p}%"; }));
-            _status.Text = "Installeren…";
+            await m.DownloadUpdatesAsync(_info, p => Dispatcher.BeginInvoke(() => { _progress.Value = p; _status.Text = T($"Downloading… {p}%", $"Downloaden… {p}%"); }));
+            _status.Text = T("Installing…", "Installeren…");
             Log.Info($"update {_info.TargetFullRelease.Version} downloaded, stopping recorder and applying");
             StopRecorder();
             m.ApplyUpdatesAndRestart(_info); // exits this process; Velopack replaces the files and starts Clipt again
@@ -102,7 +102,7 @@ public sealed class UpdateWindow : Window
             _update.IsEnabled = _later.IsEnabled = true;
             _progress.Visibility = Visibility.Collapsed;
             _status.Foreground = (Brush)FindResource("Flare");
-            _status.Text = "Update mislukt: " + e.Message + "\nProbeer het later opnieuw.";
+            _status.Text = T("Update failed: ", "Update mislukt: ") + e.Message + T("\nTry again later.", "\nProbeer het later opnieuw.");
         }
     }
 

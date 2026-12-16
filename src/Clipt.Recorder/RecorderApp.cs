@@ -16,7 +16,8 @@ public sealed unsafe class RecorderApp : IDisposable
     readonly string _settingsPath;
     readonly TrayWindow _tray;
     readonly FileSystemWatcher _watcher;
-    System.Threading.Timer? _reloadTimer;
+    System.Threading.Timer? _reloadTimer, _displayTimer;
+    int _displayMismatch;
     VideoPipeline? _video;
     AudioEngine? _audio;
     SegmentRing? _ring;
@@ -50,6 +51,7 @@ public sealed unsafe class RecorderApp : IDisposable
         _watcher.Created += (_, _) => ScheduleReload();
         _watcher.Renamed += (_, _) => ScheduleReload();
         _watcher.EnableRaisingEvents = true;
+        _displayTimer = new System.Threading.Timer(_ => _tray.Invoke(CheckDisplay), null, 3000, 3000);
     }
 
     public int Run()
@@ -171,6 +173,27 @@ public sealed unsafe class RecorderApp : IDisposable
         _ring?.Dispose();
         _video?.Dispose();
         _video = null; _audio = null; _ring = null; _saver = null;
+    }
+
+    /// <summary>
+    /// Right after boot Windows can still be shuffling monitors, so the "main screen" we picked may not be it.
+    /// When the screen we should record differs for two checks in a row, restart the capture on the right one.
+    /// </summary>
+    void CheckDisplay()
+    {
+        if (_video == null) return;
+        string? wanted = Displays.Wanted(_settings.Monitor);
+        if (wanted == null || wanted.Equals(_video.MonitorName, StringComparison.OrdinalIgnoreCase)) { _displayMismatch = 0; return; }
+        if (++_displayMismatch < 2) return;
+        _displayMismatch = 0;
+        Log.Info($"screen changed: recording {_video.MonitorName}, should be {wanted}; restarting capture");
+        StopRecording();
+        try { StartRecording(); }
+        catch (Exception e)
+        {
+            Log.Error("restart failed", e);
+            _tray.Notify(T("Clipt can't record", "Clipt kan niet opnemen"), e.Message, error: true);
+        }
     }
 
     void ScheduleReload()
@@ -305,6 +328,7 @@ public sealed unsafe class RecorderApp : IDisposable
     {
         _watcher.Dispose();
         _reloadTimer?.Dispose();
+        _displayTimer?.Dispose();
         _tray.UnregisterHotkey();
         StopRecording();
         _tray.Dispose();

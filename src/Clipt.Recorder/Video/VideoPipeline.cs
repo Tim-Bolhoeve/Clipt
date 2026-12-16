@@ -70,13 +70,17 @@ public sealed unsafe class VideoPipeline : IDisposable
     void SelectOutput()
     {
         using var factory = DXGI.CreateDXGIFactory1<IDXGIFactory1>();
+        string? primaryName = Displays.Primary();
         IDXGIAdapter1? fallbackAdapter = null; IDXGIOutput? fallbackOutput = null;
         for (uint a = 0; factory.EnumAdapters1(a, out var ad).Success; a++)
         {
             for (uint o = 0; ad.EnumOutputs(o, out var op).Success; o++)
             {
                 var d = op.Description;
-                bool primary = d.DesktopCoordinates.Left == 0 && d.DesktopCoordinates.Top == 0;
+                // Windows' primary flag; (0,0) only as a last resort (both can briefly be wrong right after boot).
+                bool primary = primaryName != null
+                    ? d.DeviceName.Equals(primaryName, StringComparison.OrdinalIgnoreCase)
+                    : d.DesktopCoordinates.Left == 0 && d.DesktopCoordinates.Top == 0;
                 bool wanted = _settings.Monitor.Equals(d.DeviceName, StringComparison.OrdinalIgnoreCase);
                 if (wanted || (primary && fallbackOutput == null))
                 {
@@ -276,6 +280,45 @@ public sealed unsafe class VideoPipeline : IDisposable
         _vctx?.Dispose(); _vdev?.Dispose(); _ctx?.Dispose(); _device?.Dispose();
         _output?.Dispose(); _adapter?.Dispose();
     }
+}
+
+/// <summary>The monitors Windows currently has, via user32 (cheap enough to poll).</summary>
+public static class Displays
+{
+    /// <summary>Device name (\\.\DISPLAYn) of the primary monitor, or null.</summary>
+    public static string? Primary() => All().FirstOrDefault(m => m.Primary).Name;
+
+    /// <summary>The monitor the settings ask for: the chosen one if it exists, otherwise the primary.</summary>
+    public static string? Wanted(string setting)
+    {
+        var all = All();
+        if (setting != "primary" && all.Any(m => m.Name.Equals(setting, StringComparison.OrdinalIgnoreCase))) return setting;
+        return all.FirstOrDefault(m => m.Primary).Name;
+    }
+
+    static List<(string Name, bool Primary)> All()
+    {
+        var list = new List<(string, bool)>();
+        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (h, _, _, _) =>
+        {
+            var mi = new MONITORINFOEX { cbSize = Marshal.SizeOf<MONITORINFOEX>() };
+            if (GetMonitorInfo(h, ref mi)) list.Add((mi.szDevice, (mi.dwFlags & 1) != 0));
+            return true;
+        }, IntPtr.Zero);
+        return list;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct MONITORINFOEX
+    {
+        public int cbSize;
+        public int l1, t1, r1, b1, l2, t2, r2, b2;
+        public uint dwFlags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string szDevice;
+    }
+    delegate bool MonitorEnumProc(IntPtr hMon, IntPtr hdc, IntPtr rect, IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonitorEnumProc proc, IntPtr data);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool GetMonitorInfo(IntPtr hMon, ref MONITORINFOEX info);
 }
 
 static class WinMm

@@ -385,3 +385,14 @@ Open: installer is niet ondertekend (SmartScreen-waarschuwing bij vrienden, alle
 6. Instellingen (`%APPDATA%\Clipt`) en clips (`C:\Clipt`) worden nooit aangeraakt door een update.
 
 **Release maken (Tim):** één script (`release.ps1 1.2.0`) dat bouwt, met Velopack verpakt en de release met release-notes op GitHub zet (via `gh`). Daarna is het klaar; vrienden krijgen de popup bij hun volgende start.
+
+---
+
+## Video-editor (compilaties) — gebouwd 2026-12-22
+Feature request van een vriend: van meerdere clips één video maken. Apart sidebar-item; de simpele editor per clip blijft zoals hij is. Moet "lite" blijven; de recorder is niet aangeraakt.
+- **Model** (`Media/Project.cs`): videosporen (hoogste met beeld wint) + audiosporen (gemixt). Stukken op één spoor overlappen nooit: plaatsen overschrijft. Beeld en geluid van een clip zijn gekoppeld (`Link`). Eén project, automatisch bewaard in `%APPDATA%\Clipt\project.json`.
+- **Preview** (`ProjectPlayer`): audioklok is leidend, max. 2 decoders open (huidige + volgende alvast klaar). Alles wordt vrijgegeven bij het verlaten van de pagina.
+- **Export** (`ProjectExporter`): per zichtbaar stuk een eigen ffmpeg-invoer, op exact aantal frames geknipt → concat; audio via amix. Grootste bronresolutie, max. 60 fps. 40 stukken 1080p: ~1,1 GB RAM in ffmpeg tijdens de export.
+- **Clips** komen er in hun geheel in (mix-spoor); knippen/bijsnijden uit de simpele editor telt niet mee.
+- **Dev-checks:** `--smoke <clip> <png> studio` en `--test-project <map> <clips…>`.
+- **Later:** fade-in/fade-out (per stuk, filter in `ProjectExporter.Build` + preview), volume per stuk, meerdere projecten, automatisch opruimen laten letten op clips die in het project zitten.

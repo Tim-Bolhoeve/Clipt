@@ -22,6 +22,7 @@ From then on Clipt starts with Windows (you can turn that off in Settings) and k
 - **Double-click the tray icon** — open Clipt: your clips, the editor and the settings.
 - Clips go to `<main folder>\Clipt\<game>` (by default your Videos folder; change it in Settings).
 - Editor: space = play/pause, `I`/`O` = start/end, `S` = cut, `Del` = remove piece, `C` = crop, `Ctrl+Z` = undo. Drag a cut line to move it; right-click the timeline for more.
+- **Video editor** (sidebar) — make one video out of several clips: drag clips onto the timeline (or double-click them), on as many video and audio tracks as you like. `Ctrl+C`/`Ctrl+V` = copy/paste at the playhead, `S` = cut, `Del` = delete, `Ctrl`+wheel = zoom, `Alt`+click = only the picture or only the sound. The highest video track is shown, all audio tracks are mixed.
 - Export asks where to save the file and puts it on your clipboard right away (paste into Discord with Ctrl+V).
 - The app is in English by default; switch to Nederlands under Settings → Appearance → Language / Taal. Light and dark theme follow Windows.
 

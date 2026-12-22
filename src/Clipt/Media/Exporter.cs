@@ -237,6 +237,17 @@ public sealed record SmallPlan(int Height, int Fps, int VideoKbps, int AudioKbps
 public static class Exporter
 {
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+    /// <summary>H.264 encoders in order of preference: GPU first, x264 always works.</summary>
+    internal static readonly string[] Encoders = { "h264_nvenc", "h264_amf", "h264_qsv", "libx264" };
+    internal static string EncoderArgs(string enc, long br) => enc switch
+    {
+        "h264_nvenc" => $"-c:v h264_nvenc -preset p5 -tune hq -rc vbr -b:v {br} -maxrate {br * 3 / 2} -bufsize {br * 2}",
+        "h264_amf" => $"-c:v h264_amf -quality quality -rc vbr_peak -b:v {br} -maxrate {br * 3 / 2}",
+        "h264_qsv" => $"-c:v h264_qsv -b:v {br} -maxrate {br * 3 / 2}",
+        _ => $"-c:v libx264 -preset medium -b:v {br} -maxrate {br * 3 / 2} -bufsize {br * 2}",
+    };
+
     static string F(double v) => v.ToString("0.####", Inv);
 
     public static async Task ExportOriginalAsync(ClipInfo info, ClipEdit edit, string output, IProgress<double> progress, CancellationToken ct)
@@ -251,15 +262,9 @@ public static class Exporter
         double area = (double)cw * ch / Math.Max(1, info.Width * info.Height);
         long br = Math.Max(2_000_000, (long)(Math.Max(2_000_000, info.VideoBitrate) * Math.Clamp(area * 1.15, 0.3, 1)));
         var errors = new List<string>();
-        foreach (var enc in new[] { "h264_nvenc", "h264_amf", "h264_qsv", "libx264" })
+        foreach (var enc in Encoders)
         {
-            string v = enc switch
-            {
-                "h264_nvenc" => $"-c:v h264_nvenc -preset p5 -tune hq -rc vbr -b:v {br} -maxrate {br * 3 / 2} -bufsize {br * 2}",
-                "h264_amf" => $"-c:v h264_amf -quality quality -rc vbr_peak -b:v {br} -maxrate {br * 3 / 2}",
-                "h264_qsv" => $"-c:v h264_qsv -b:v {br} -maxrate {br * 3 / 2}",
-                _ => $"-c:v libx264 -preset medium -b:v {br} -maxrate {br * 3 / 2} -bufsize {br * 2}",
-            };
+            string v = EncoderArgs(enc, br);
             string args = $"{Input(info, edit)} -filter_complex \"{Graph(info, edit, "", audio: true)}\" " +
                           $"-map [v] -map [mix] {v} -pix_fmt yuv420p -g {(int)Math.Round(info.Fps) * 2} -c:a aac -b:a 192k -movflags +faststart \"{output}\"";
             try
@@ -277,36 +282,46 @@ public static class Exporter
     /// <summary>Two-pass x264 to a hard size limit; re-encodes with less bitrate / a lower step until it fits.</summary>
     public static async Task<SmallPlan> ExportSmallAsync(ClipInfo info, ClipEdit edit, int limitMb, string output, IProgress<double> progress, CancellationToken ct)
     {
-        long limit = SmallPlan.LimitBytes(limitMb);
         var (cw, ch, _, _) = edit.CropPixels(info);
         string log = Path.Combine(Path.GetTempPath(), $"clipt_2pass_{Environment.ProcessId}_{Environment.TickCount64}");
-        double reduce = 1.0, length = edit.Length;
-        int skip = 0;
+        double length = edit.Length;
         try
         {
-            for (int attempt = 0; attempt < 6; attempt++)
+            return await FitAsync(cw, ch, info.Fps, length, limitMb, output, async plan =>
             {
-                var plan = SmallPlan.Make(cw, ch, info.Fps, length, limitMb, reduce, skip);
-                if (plan.TooLong) throw new InvalidOperationException(T($"Clip is too long for {limitMb} MB (max ± {plan.MaxSeconds:0} s). Make it shorter.", $"Clip is te lang voor {limitMb} MB (max ± {plan.MaxSeconds:0} s). Maak hem korter."));
                 string vf = $"scale=-2:{plan.Height}:flags=lanczos,fps={plan.Fps}";
                 string x264 = $"-c:v libx264 -preset slow -b:v {plan.VideoKbps}k -pix_fmt yuv420p -passlogfile \"{log}\"";
                 await RunAsync($"{Input(info, edit)} -filter_complex \"{Graph(info, edit, vf, audio: false)}\" -map [v] {x264} -pass 1 -an -f null NUL",
                     length, progress, 0, 0.4, ct);
                 await RunAsync($"{Input(info, edit)} -filter_complex \"{Graph(info, edit, vf, audio: true)}\" -map [v] -map [mix] {x264} -pass 2 " +
                                $"-c:a aac -b:a {plan.AudioKbps}k -movflags +faststart \"{output}\"", length, progress, 0.4, 0.6, ct);
-                long size = new FileInfo(output).Length;
-                Log.Info($"export small attempt {attempt + 1}: {plan.Label} {plan.VideoKbps} kbps → {size:N0} bytes (limit {limit:N0})");
-                if (size <= limit) return plan;
-                reduce *= limit / (double)size * 0.97;
-                if (attempt >= 2) { skip++; reduce = 1.0; }
-            }
-            TryDelete(output);
-            throw new InvalidOperationException(T($"Could not get the clip under {limitMb} MB.", $"Kon de clip niet onder {limitMb} MB krijgen."));
+            });
         }
         finally
         {
             foreach (var f in Directory.GetFiles(Path.GetDirectoryName(log)!, Path.GetFileName(log) + "*")) TryDelete(f);
         }
+    }
+
+    /// <summary>Runs an encode for a size-limited plan until the file fits: less bitrate first, then lower steps.</summary>
+    internal static async Task<SmallPlan> FitAsync(int w, int h, double fps, double length, int limitMb, string output, Func<SmallPlan, Task> encode)
+    {
+        long limit = SmallPlan.LimitBytes(limitMb);
+        double reduce = 1.0;
+        int skip = 0;
+        for (int attempt = 0; attempt < 6; attempt++)
+        {
+            var plan = SmallPlan.Make(w, h, fps, length, limitMb, reduce, skip);
+            if (plan.TooLong) throw new InvalidOperationException(T($"Clip is too long for {limitMb} MB (max ± {plan.MaxSeconds:0} s). Make it shorter.", $"Clip is te lang voor {limitMb} MB (max ± {plan.MaxSeconds:0} s). Maak hem korter."));
+            await encode(plan);
+            long size = new FileInfo(output).Length;
+            Log.Info($"export small attempt {attempt + 1}: {plan.Label} {plan.VideoKbps} kbps → {size:N0} bytes (limit {limit:N0})");
+            if (size <= limit) return plan;
+            reduce *= limit / (double)size * 0.97;
+            if (attempt >= 2) { skip++; reduce = 1.0; }
+        }
+        TryDelete(output);
+        throw new InvalidOperationException(T($"Could not get the clip under {limitMb} MB.", $"Kon de clip niet onder {limitMb} MB krijgen."));
     }
 
     /// <summary>Reads only [In, Out] of the file; filter times below are relative to In.</summary>
@@ -365,7 +380,7 @@ public static class Exporter
         return g.ToString();
     }
 
-    static async Task RunAsync(string args, double duration, IProgress<double> progress, double from, double span, CancellationToken ct)
+    internal static async Task RunAsync(string args, double duration, IProgress<double> progress, double from, double span, CancellationToken ct)
     {
         var psi = new ProcessStartInfo(Ffmpeg.Exe, $"-hide_banner -loglevel error -nostats -progress pipe:1 {args}")
         {

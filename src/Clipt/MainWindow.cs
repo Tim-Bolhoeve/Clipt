@@ -7,13 +7,14 @@ using Clipt.Views;
 
 namespace Clipt;
 
-/// <summary>Shell: navigation on the left (Clips, Instellingen), page on the right. The editor replaces the page.</summary>
+/// <summary>Shell: navigation on the left (Clips, Video editor, Settings), page on the right. The editor replaces the page.</summary>
 public sealed class MainWindow : Window
 {
     readonly ContentControl _host = new();
-    readonly Button _navClips, _navSettings;
+    readonly Button _navClips, _navStudio, _navSettings;
     LibraryView? _library;
     EditorView? _editor;
+    StudioView? _studio;
 
     public MainWindow()
     {
@@ -31,8 +32,10 @@ public sealed class MainWindow : Window
         var nav = new StackPanel { Margin = new Thickness(12, 20, 12, 12) };
         nav.Children.Add(Wordmark());
         _navClips = NavButton(T("Clips", "Clips"), () => ShowLibrary());
+        _navStudio = NavButton(T("Video editor", "Video-editor"), () => ShowStudio());
         _navSettings = NavButton(T("Settings", "Instellingen"), ShowSettings);
         nav.Children.Add(_navClips);
+        nav.Children.Add(_navStudio);
         nav.Children.Add(_navSettings);
 
         var navBorder = new Border { Width = 200, Background = (Brush)FindResource("Panel"), Child = nav };
@@ -44,7 +47,7 @@ public sealed class MainWindow : Window
         grid.Children.Add(_host);
         Content = grid;
         ShowLibrary();
-        Closed += (_, _) => _editor?.Dispose();
+        Closed += (_, _) => { _editor?.Dispose(); _studio?.Dispose(); };
     }
 
     /// <summary>Wordmark (BRAND.md §2): glyph 22 px + "Clipt" in Space Grotesk Bold 20, 8 px apart, Mist.</summary>
@@ -67,17 +70,19 @@ public sealed class MainWindow : Window
 
     void Select(Button active)
     {
-        foreach (var b in new[] { _navClips, _navSettings })
+        foreach (var b in new[] { _navClips, _navStudio, _navSettings })
             b.Tag = b == active ? "active" : null;
     }
 
     bool LeaveEditor()
     {
-        if (_editor == null) return true;
-        if (_editor.Busy && MessageBox.Show(this, T("An export is still running. Cancel it?", "Er loopt nog een export. Annuleren?"), "Clipt", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+        if (_editor == null && _studio == null) return true;
+        if (ExportBusy && MessageBox.Show(this, T("An export is still running. Cancel it?", "Er loopt nog een export. Annuleren?"), "Clipt", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
             return false;
-        _editor.Dispose();
+        _editor?.Dispose();
         _editor = null;
+        _studio?.Dispose();
+        _studio = null;
         return true;
     }
 
@@ -88,6 +93,17 @@ public sealed class MainWindow : Window
         _library.Refresh();
         _host.Content = _library;
         Select(_navClips);
+    }
+
+    /// <summary>The multi-track video editor. Exists only while it is on screen; the project itself is on disk.</summary>
+    internal StudioView? ShowStudio(string? clipsFolder = null, string? projectFile = null)
+    {
+        if (_studio != null) return _studio;
+        if (!LeaveEditor()) return null;
+        _studio = new StudioView(clipsFolder ?? App.Settings.ClipsFolder, projectFile ?? Path.Combine(Clipt.Core.Settings.AppDataFolder, "project.json"));
+        _host.Content = _studio;
+        Select(_navStudio);
+        return _studio;
     }
 
     void ShowSettings()
@@ -105,7 +121,7 @@ public sealed class MainWindow : Window
         Select(_navClips);
     }
 
-    public bool ExportBusy => _editor?.Busy == true;
+    public bool ExportBusy => _editor?.Busy == true || _studio?.Busy == true;
 
     public void HandleArgs(string[] args, bool activate = false)
     {

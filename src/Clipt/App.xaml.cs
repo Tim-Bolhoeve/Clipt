@@ -31,6 +31,7 @@ public partial class App : Application
         SetCurrentProcessExplicitAppUserModelID("Clipt.App");
         if (e.Args is ["--test-update", var outFile]) { TestUpdate(outFile); return; }
         if (e.Args is ["--test-export", var clip, var outDir]) { TestExport(clip, outDir); return; }
+        if (e.Args is ["--test-project", var projectOut, .. var projectClips]) { TestProject(projectOut, projectClips); return; }
         if (e.Args is ["--test-cleanup", var dir]) { TestCleanup(dir); return; }
         // Dev renders (--smoke) never talk to a Clipt window that is already open: own mutex name, no hand-over.
         bool smoke = e.Args.Length > 0 && e.Args[0] == "--smoke";
@@ -79,7 +80,7 @@ public partial class App : Application
             win.Left = -20000; win.Top = -20000; win.ShowActivated = false; win.ShowInTaskbar = false;
             win.Show();
             win.OpenClip(smokeClip);
-            _ = SmokeAsync(win, png, e.Args.Length > 3 ? e.Args[3] : null);
+            _ = SmokeAsync(win, smokeClip, png, e.Args.Length > 3 ? e.Args[3] : null);
             return;
         }
         win.Show();
@@ -135,7 +136,52 @@ public partial class App : Application
         Shutdown();
     }
 
-    async Task SmokeAsync(MainWindow win, string png, string? page)
+    /// <summary>Dev check without a window: a project with a gap, an overlay on V2, an audio-only piece and many cuts, exported both ways.</summary>
+    void TestProject(string outDir, string[] clips)
+    {
+        Directory.CreateDirectory(outDir);
+        Log.Init(outDir, "test-project.log");
+        Task.Run(async () =>
+        {
+            try
+            {
+                Ffmpeg.Init();
+                var infos = clips.Select(Media.ClipInfo.Probe).ToDictionary(i => i.Path);
+                foreach (var i in infos.Values) Log.Info($"source {i.Width}x{i.Height}@{i.Fps:0.##} {i.Duration:0.00}s {Path.GetFileName(i.Path)}");
+                var a = infos[clips[0]]; var b = infos[clips[^1]];
+                var p = Media.Project.New();
+                p.AddClip(a, 0);
+                p.AddClip(b, a.Duration + 1);                    // 1 s gap
+                p.AddClip(b, 2, p.Kind(false)[1]);               // over the first clip
+                p.AddClip(a, p.Length, p.Kind(true)[1]);         // sound only, after the picture
+                async Task Run(string name, Media.Project project, bool small)
+                {
+                    string file = Path.Combine(outDir, name);
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
+                    if (small) await Media.ProjectExporter.ExportSmallAsync(project, infos, Settings.SizeLimitMB, file, new Progress<double>(), default);
+                    else await Media.ProjectExporter.ExportAsync(project, infos, file, new Progress<double>(), default);
+                    Log.Info($"{name}: expected {project.Length:0.000}s, got {Media.ClipInfo.Probe(file).Duration:0.000}s, {new FileInfo(file).Length:N0} bytes, {sw.Elapsed.TotalSeconds:0.0}s");
+                }
+                Log.Info("segments: " + string.Join(", ", p.VideoSegments().Select(s => $"{s.Start:0.00}-{s.End:0.00} {Path.GetFileName(s.Path)}@{s.In:0.00}")));
+                await Run("project.mp4", p, false);
+                await Run("project-small.mp4", p, true);
+
+                // 40 pieces of 0.5 s, alternating between the clips.
+                var many = Media.Project.New();
+                for (int k = 0; k < 40; k++)
+                {
+                    var src = k % 2 == 0 ? a : b;
+                    var ids = many.AddClip(src, k * 0.5);
+                    foreach (var i in many.Items.Where(i => ids.Contains(i.Id))) { i.In = k * 0.1; i.Out = i.In + 0.5; }
+                }
+                await Run("many.mp4", many, false);
+            }
+            catch (Exception ex) { Log.Error("test project", ex); }
+        }).Wait();
+        Shutdown();
+    }
+
+    async Task SmokeAsync(MainWindow win, string smokeClip, string png, string? page)
     {
         await Task.Delay(3000);
         var editor = (win.Content as System.Windows.Controls.Grid)?.Children.OfType<System.Windows.Controls.ContentControl>().First().Content as Views.EditorView;
@@ -144,6 +190,11 @@ public partial class App : Application
         await Task.Delay(2000);
         Log.Info($"smoke: {editor?.SmokeState()}");
         if (page == "settings") { win.HandleArgs(new[] { "--settings-page" }); await Task.Delay(500); }
+        if (page == "studio" && win.ShowStudio(Path.GetDirectoryName(Path.GetDirectoryName(smokeClip))!, Path.ChangeExtension(png, ".project.json")) is { } studio)
+        {
+            await Task.Delay(1500);
+            try { await studio.SmokeAsync(); } catch (Exception ex) { Log.Error("smoke studio", ex); }
+        }
         if (page == "library") { win.ShowLibrary(); await Task.Delay(2500); }
         if (page == "roundtrip") { win.ShowLibrary(); await Task.Delay(1500); win.HandleArgs(new[] { "--settings-page" }); await Task.Delay(500); win.ShowLibrary(); await Task.Delay(2000); }
         var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap((int)win.ActualWidth, (int)win.ActualHeight, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);

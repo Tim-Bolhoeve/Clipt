@@ -99,11 +99,14 @@ public sealed class ProjectTimeline : FrameworkElement
     /// <summary>Highest horizontal scroll (pixels): some room after the last item.</summary>
     public double MaxOffsetX => Math.Max(0, (Project.Length + VisibleSeconds * 0.3) * PixelsPerSecond - (ActualWidth - 2 * Left));
 
+    /// <summary>Highest vertical scroll: 0 when all tracks fit.</summary>
+    public double MaxOffsetY => Math.Max(0, RowsHeight + Ruler - ActualHeight);
+
     public void SetView(double pps, double offsetX, double offsetY)
     {
         PixelsPerSecond = Math.Clamp(pps, 0.5, 400);
         OffsetX = Math.Clamp(offsetX, 0, MaxOffsetX);
-        OffsetY = Math.Clamp(offsetY, 0, Math.Max(0, RowsHeight + Ruler - ActualHeight));
+        OffsetY = Math.Clamp(offsetY, 0, MaxOffsetY);
         Invalidate();
         DrawHead();
         ViewChanged?.Invoke();

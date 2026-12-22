@@ -31,9 +31,12 @@ public sealed class StudioView : UserControl, IDisposable
     readonly TextBox _search = new() { VerticalContentAlignment = VerticalAlignment.Center };
     readonly TextBlock _binEmpty = new() { TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, Margin = new Thickness(16, 40, 16, 0), IsHitTestVisible = false };
     List<BinClip> _clips = new();
-    readonly StackPanel _headers = new();
+    readonly StackPanel _headers = new() { Width = 108 };
     readonly TranslateTransform _headersShift = new();
     readonly ScrollBar _scroll = new() { Orientation = Orientation.Horizontal, Height = 12, Margin = new Thickness(0, 4, 0, 0) };
+    readonly ScrollBar _scrollY = new() { Orientation = Orientation.Vertical, Width = 12, Margin = new Thickness(4, ProjectTimeline.Ruler, 0, 0) };
+    /// <summary>Share of the height for the preview; the rest is for the tracks. Kept while Clipt is open.</summary>
+    static double _previewShare = 0.45;
     readonly Button _play, _undoBtn, _redoBtn, _split, _delete, _copy, _paste, _new;
     readonly TextBlock _time = new() { FontFamily = Brand.Mono, FontSize = 13, Width = 150, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 4, 4) };
     readonly Button _export = new() { Content = T("Export", "Exporteer"), Width = 110 };
@@ -155,8 +158,8 @@ public sealed class StudioView : UserControl, IDisposable
         _undoBtn.Click += (_, _) => Undo();
         _redoBtn.Click += (_, _) => Redo();
         _new.Click += (_, _) => Edit(() => { _project.Remove(_project.Items.Select(i => i.Id).ToHashSet()); return true; });
-        addVideo.Click += (_, _) => Edit(() => { _project.AddTrack(false); return true; });
-        addAudio.Click += (_, _) => Edit(() => { _project.AddTrack(true); return true; });
+        addVideo.Click += (_, _) => AddTrack(false);
+        addAudio.Click += (_, _) => AddTrack(true);
         zoomOut.Click += (_, _) => _timeline.Zoom(0.7);
         zoomIn.Click += (_, _) => _timeline.Zoom(1.4);
         fit.Click += (_, _) => _timeline.ZoomToFit();
@@ -168,15 +171,19 @@ public sealed class StudioView : UserControl, IDisposable
         _timeline.Pool = _pool;
         _timeline.LengthOf = p => _clips.FirstOrDefault(c => c.Path == p)?.Seconds is > 0 and var s ? s : 10;
         _headers.RenderTransform = _headersShift;
-        var headerClip = new Border { Child = _headers, ClipToBounds = true, Margin = new Thickness(0, ProjectTimeline.Ruler, 0, 0), VerticalAlignment = VerticalAlignment.Stretch };
+        // A canvas, because any other panel cuts the headers off at its own height before they are scrolled.
+        var headerClip = new Canvas { ClipToBounds = true, Margin = new Thickness(0, ProjectTimeline.Ruler, 0, 0) };
+        headerClip.Children.Add(_headers);
         var tl = new Grid();
         tl.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(108) });
         tl.ColumnDefinitions.Add(new ColumnDefinition());
+        tl.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         tl.RowDefinitions.Add(new RowDefinition());
         tl.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         tl.Children.Add(headerClip);
         Grid.SetColumn(_timeline, 1); tl.Children.Add(_timeline);
         Grid.SetColumn(_scroll, 1); Grid.SetRow(_scroll, 1); tl.Children.Add(_scroll);
+        Grid.SetColumn(_scrollY, 2); tl.Children.Add(_scrollY);
         var timelineBox = new Border { Child = tl, Background = Brand.Brush("Panel"), CornerRadius = new CornerRadius(12), Padding = new Thickness(8, 6, 8, 6) };
 
         var top = new DockPanel();
@@ -184,11 +191,20 @@ public sealed class StudioView : UserControl, IDisposable
         top.Children.Add(binBox); top.Children.Add(preview);
         var grid = new Grid { Margin = new Thickness(24, 18, 24, 16) };
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        grid.RowDefinitions.Add(new RowDefinition { MinHeight = 120 });
+        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(_previewShare, GridUnitType.Star), MinHeight = 120 });
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(262), MinHeight = 140 });
+        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1 - _previewShare, GridUnitType.Star), MinHeight = 140 });
         var rows = new UIElement[] { header, top, tools, timelineBox };
         for (int i = 0; i < rows.Length; i++) { Grid.SetRow(rows[i], i); grid.Children.Add(rows[i]); }
+        // Drag the edge between the preview and the tools to give either side more room.
+        var splitter = new GridSplitter
+        {
+            Height = 10, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Top, Background = Brushes.Transparent, Focusable = false,
+            ResizeDirection = GridResizeDirection.Rows, ResizeBehavior = GridResizeBehavior.PreviousAndNext, ToolTip = T("Drag for a larger preview or timeline", "Sleep voor een grotere preview of tijdlijn"),
+        };
+        splitter.DragCompleted += (_, _) => _previewShare = top.ActualHeight / (top.ActualHeight + timelineBox.ActualHeight);
+        Grid.SetRow(splitter, 2);
+        grid.Children.Add(splitter);
         Content = grid;
 
         timelineBox.PreviewMouseDown += (_, _) => { _binActive = false; Focus(); };
@@ -200,6 +216,7 @@ public sealed class StudioView : UserControl, IDisposable
         _timeline.ViewChanged += SyncScroll;
         _timeline.SizeChanged += (_, _) => { if (!_fitted && _timeline.ActualWidth > 50) { _fitted = true; _timeline.ZoomToFit(); } };
         _scroll.ValueChanged += (_, _) => { if (!_syncingScroll) _timeline.SetView(_timeline.PixelsPerSecond, _scroll.Value, _timeline.OffsetY); };
+        _scrollY.ValueChanged += (_, _) => { if (!_syncingScroll) _timeline.SetView(_timeline.PixelsPerSecond, _timeline.OffsetX, _scrollY.Value); };
         _player.Stopped += () => { _play.Content = "▶"; _timeline.Position = _player.Position; UpdateTime(); };
         _pool.Loaded += () => { _dirty = true; _timeline.Invalidate(); };
         _rescan.Tick += (_, _) => { _rescan.Stop(); ScanClips(); };
@@ -360,6 +377,13 @@ public sealed class StudioView : UserControl, IDisposable
         UpdateButtons();
     }
 
+    /// <summary>New video tracks come on top, new audio tracks at the bottom; scrolls to it.</summary>
+    void AddTrack(bool audio)
+    {
+        Edit(() => { _project.AddTrack(audio); return true; });
+        _timeline.SetView(_timeline.PixelsPerSecond, _timeline.OffsetX, audio ? _timeline.MaxOffsetY : 0);
+    }
+
     void Split() => Edit(() => _project.Split(_timeline.Position, _timeline.Selection) > 0);
 
     void DeleteSelected()
@@ -445,6 +469,12 @@ public sealed class StudioView : UserControl, IDisposable
         _scroll.LargeChange = _scroll.ViewportSize * 0.8;
         _scroll.SmallChange = 40;
         _scroll.Value = _timeline.OffsetX;
+        _scrollY.Visibility = _timeline.MaxOffsetY > 0 ? Visibility.Visible : Visibility.Hidden; // keeps its place: nothing jumps
+        _scrollY.Maximum = _timeline.MaxOffsetY;
+        _scrollY.ViewportSize = Math.Max(1, _timeline.ActualHeight - ProjectTimeline.Ruler);
+        _scrollY.LargeChange = _scrollY.ViewportSize * 0.8;
+        _scrollY.SmallChange = 30;
+        _scrollY.Value = _timeline.OffsetY;
         _syncingScroll = false;
     }
 
@@ -644,6 +674,9 @@ public sealed class StudioView : UserControl, IDisposable
         Copy(); SetHead(_project.Length); await PasteAsync(); Say("pasted " + Dump());
         Undo(); Undo(); Say("undo x2 " + Dump()); Redo(); Redo(); Say("redo x2 " + Dump());
 
+        for (int i = 0; i < 8; i++) AddTrack(true);
+        AddTrack(false);
+        AddTrack(true); // scrolled to the bottom: the render must show the names of the last tracks
         double cut = _project.Kind(false)[1].Items[^1].Start;
         SetHead(cut - 0.7); await Task.Delay(500);
         TogglePlay(); await Task.Delay(2000);

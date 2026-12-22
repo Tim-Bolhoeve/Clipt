@@ -395,4 +395,4 @@ Feature request van een vriend: van meerdere clips één video maken. Apart side
 - **Export** (`ProjectExporter`): per zichtbaar stuk een eigen ffmpeg-invoer, op exact aantal frames geknipt → concat; audio via amix. Grootste bronresolutie, max. 60 fps. 40 stukken 1080p: ~1,1 GB RAM in ffmpeg tijdens de export.
 - **Clips** komen er in hun geheel in (mix-spoor); knippen/bijsnijden uit de simpele editor telt niet mee.
 - **Dev-checks:** `--smoke <clip> <png> studio` en `--test-project <map> <clips…>`.
-- **Later:** fade-in/fade-out (per stuk, filter in `ProjectExporter.Build` + preview), volume per stuk, meerdere projecten, automatisch opruimen laten letten op clips die in het project zitten.
+- **Later:** paneel rechts van de preview (spiegelbeeld van de cliplijst) met effecten en opties van het geselecteerde stuk; daarin: fade-in/fade-out (per stuk, filter in `ProjectExporter.Build` + preview), volume per stuk, meerdere projecten, automatisch opruimen laten letten op clips die in het project zitten.

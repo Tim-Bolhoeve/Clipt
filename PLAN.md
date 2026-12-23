@@ -1,8 +1,8 @@
-# Clipt — plan (tijdelijke naam)
+﻿# Clipt — plan (tijdelijke naam)
 
 Status: **fase 5 (installer + auto-update) gebouwd tot vlak vóór de eerste release; Tim test vanaf de release** — fases 2–4 gebouwd — fase 1 (recorder-MVP) getest (game + eigen stem ok) — fase 0 afgerond — resultaten in `spikes/SPIKES.md`. Repo: https://github.com/Tim-Bolhoeve/Clipt Opgesteld 2026-12-10, bijgewerkt 2026-12-10 (feedback ronde 1 + 2).
 Doel: lichte clip-software à la ShadowPlay / SteelSeries Moments voor Windows, voor gebruik tussen vrienden.
-Druk op een hotkey → de afgelopen *x* seconden worden een clip → bewerken in de eigen editor → exporteren als MP4 (origineel of gegarandeerd < 10 MB).
+Druk op een hotkey → de afgelopen *x* seconden worden een clip → bewerken in de eigen editor → exporteren als MP4 (origineel of gegarandeerd onder de groottelimiet, standaard 20 MB).
 
 ## Open beslissingen
 - **Definitieve naam** — "Clipt" is tijdelijk.
@@ -213,8 +213,8 @@ Uitkomst in de praktijk: 15 s → 1080p60, 30 s → 720p60, 60 s → 720p30.
 | Hoofdmap | `C:\Clipt` (clips + buffer) | elke map |
 | Buffer | schijf (in hoofdmap) | RAM |
 | Export: na opslaan naar klembord | aan | uit |
-| Standaard-export | Origineel | 10 MB |
-| Groottelimiet | 10 MB (9,95) | 25 / 50 / eigen waarde |
+| Standaard-export | Origineel | klein (groottelimiet) |
+| Groottelimiet | 20 MB (19,95; Discord zonder Nitro sinds aug. 2026) | vrij in te vullen, 1–1000 MB; de exportknoppen volgen deze waarde. Oude standaard 10 wordt eenmalig 20 (`Settings.Migrate`) |
 | Melding bij clip | geluid + overlay | alleen geluid, niets |
 | Opstarten met Windows | aan (in tray) | uit |
 | Pauzeren bij vergrendeld scherm | aan | uit |
@@ -223,6 +223,12 @@ Uitkomst in de praktijk: 15 s → 1080p60, 30 s → 720p60, 60 s → 720p30.
 Instellingen in `%APPDATA%\Clipt\settings.json`.
 
 Later toe te voegen (niet in v1): *Apps uitsluiten* (schuifjes per app + "Custom", standaard niets uit), *Discord-delen* (naam + webhook-URL, meerdere), *Weergavenaam bij delen* (standaard Windows-gebruikersnaam).
+
+Ideeën van Tim voor later (2026-12-23, nog niet uitgewerkt):
+- **Meer audiokanalen:** Chat (Discord), Game en Media (browser) elk apart, in plaats van één desktopspoor.
+- **Equalizer per kanaal**, in te stellen voor de headset van de gebruiker.
+- **Nagebootst surroundgeluid**, zoals in SteelSeries GG (Sonar).
+- Uitzoeken: aparte kanalen passen bij de huidige opname per app. Equalizer en surround veranderen wat je live hoort; daarvoor moet het geluid waarschijnlijk via een virtueel audioapparaat (driver) lopen. Eerst onderzoeken of dat gratis kan en de recorder licht blijft.
 
 ---
 

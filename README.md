@@ -4,7 +4,7 @@
 
 **Clip it.**
 
-Clip your game or desktop, like ShadowPlay: press **Alt+Z** and the last 60 seconds (video + sound) are saved as a clip on your PC. Then trim, cut, crop, set the volume per track and export — as the original or as a **10 MB version** for Discord.
+Clip your game or desktop, like ShadowPlay: press **Alt+Z** and the last 60 seconds (video + sound) are saved as a clip on your PC. Then trim, cut, crop, set the volume per track and export — as the original or as a **20 MB version** for Discord (or any other limit you set).
 
 ## Install
 

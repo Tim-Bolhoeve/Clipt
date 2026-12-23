@@ -12,7 +12,8 @@ public partial class App : Application
     static bool Smoke;
 
     public static Settings Settings { get; private set; } = new();
-    public static string SettingsPath => Settings.DefaultPath;
+    /// <summary>CLIPT_SETTINGS: other settings file for dev checks, so they never touch the user's own.</summary>
+    public static string SettingsPath => Environment.GetEnvironmentVariable("CLIPT_SETTINGS") ?? Settings.DefaultPath;
 
     public static void SaveSettings()
     {
@@ -189,7 +190,13 @@ public partial class App : Application
         editor?.SmokePlay();
         await Task.Delay(2000);
         Log.Info($"smoke: {editor?.SmokeState()}");
-        if (page == "settings") { win.HandleArgs(new[] { "--settings-page" }); await Task.Delay(500); }
+        if (page is "settings" or "settings-export")
+        {
+            win.HandleArgs(new[] { "--settings-page" });
+            await Task.Delay(500);
+            var view = (win.Content as System.Windows.Controls.Grid)?.Children.OfType<System.Windows.Controls.ContentControl>().First().Content as Views.SettingsView;
+            if (page == "settings-export") { (view?.Content as System.Windows.Controls.ScrollViewer)?.ScrollToVerticalOffset(600); await Task.Delay(300); }
+        }
         if (page == "studio" && win.ShowStudio(Path.GetDirectoryName(Path.GetDirectoryName(smokeClip))!, Path.ChangeExtension(png, ".project.json")) is { } studio)
         {
             await Task.Delay(1500);

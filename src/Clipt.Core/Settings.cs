@@ -30,7 +30,12 @@ public sealed class Settings
     /// <summary>"original" or "small".</summary>
     public string DefaultExport { get; set; } = "original";
     /// <summary>Size limit for the small export in MB (decimal); the file always ends up at or below limit − 0.05 MB.</summary>
-    public int SizeLimitMB { get; set; } = 10;
+    public int SizeLimitMB { get; set; } = DiscordFreeMB;
+    /// <summary>What Discord allows without Nitro (20 MB since August 2026, 10 MB before).</summary>
+    public const int DiscordFreeMB = 20;
+    public const int MaxSizeLimitMB = 1000;
+    /// <summary>Which one-time changes this file already had, see <see cref="Migrate"/>.</summary>
+    public int Version { get; set; } = 0;
     public string LastExportFolder { get; set; } = "";
     /// <summary>Limit for the clips folder in GB (decimal); 0 = no limit. Over it: warning, or cleanup when AutoCleanup.</summary>
     public int MaxStorageGB { get; set; } = 50;
@@ -81,6 +86,7 @@ public sealed class Settings
             Log.Warn($"settings.json unreadable, using defaults: {e.Message}");
             s = new();
         }
+        s.Migrate();
         s.Clamp();
         // Writes new keys with their defaults; only when the text changes, so file watchers don't loop.
         try
@@ -98,6 +104,13 @@ public sealed class Settings
         File.WriteAllText(path, JsonSerializer.Serialize(this, Json));
     }
 
+    /// <summary>Once per file: moves old defaults along, so a value the user picks afterwards is left alone.</summary>
+    void Migrate()
+    {
+        if (Version < 1 && SizeLimitMB == 10) SizeLimitMB = DiscordFreeMB; // the default up to 0.6.0
+        Version = Math.Max(Version, 1);
+    }
+
     void Clamp()
     {
         Fps = Math.Clamp(Fps, 15, 240);
@@ -105,7 +118,7 @@ public sealed class Settings
         SecondsBack = Math.Clamp(SecondsBack, 5, 600);
         SecondsAfter = Math.Clamp(SecondsAfter, 0, 10);
         BitrateMbps = Math.Clamp(BitrateMbps, 0, 150);
-        SizeLimitMB = Math.Clamp(SizeLimitMB, 1, 500);
+        SizeLimitMB = Math.Clamp(SizeLimitMB, 1, MaxSizeLimitMB);
         MaxStorageGB = Math.Clamp(MaxStorageGB, 0, 100_000);
         if (DefaultExport != "small") DefaultExport = "original";
     }

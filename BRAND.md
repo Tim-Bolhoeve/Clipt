@@ -59,7 +59,7 @@ Regels voor het logo:
 ### Gebruik
 
 - **Tekst op Volt en op Flare is altijd `Ink950`**, nooit wit (wit op Flare haalt maar 3,1:1). Volt-knop = Volt-achtergrond + Ink950-tekst, SemiBold.
-- Volt: primaire knop (één per scherm, bv. "Exporteer 10 MB"), actieve schakelaars, geselecteerd stuk in de tijdlijn, focusrand, voortgangsbalken, logo-accent "Clipt" in de zijbalk mag Mist blijven.
+- Volt: primaire knop (één per scherm, bv. "Exporteer 20 MB"), actieve schakelaars, geselecteerd stuk in de tijdlijn, focusrand, voortgangsbalken, logo-accent "Clipt" in de zijbalk mag Mist blijven.
 - Flare: de opname-indicator, de knip-actie (`S`), weggeknipte stukken in de tijdlijn (gearceerd Flare op 35% dekking), "Verwijderen" (als rand/tekst, alleen bij bevestigen als vlak), schijfruimte boven de limiet, foutmeldingen.
 - Nooit Volt en Flare als twee grote vlakken naast elkaar; ze werken als accenten op Ink.
 - Afspeelkop in de tijdlijn: Mist, 2 px.
@@ -175,7 +175,7 @@ Let op: `Accent` was rood en is nu Volt. Loop alle plekken na waar `Accent` gebr
 - Nederlands: je/jij, informeel maar duidelijk. Engels: you, net zo informeel. Korte zinnen.
 - Knoppen zijn werkwoorden: "Export" / "Exporteer", "Cut" / "Knip", "Open folder" / "Open map". Niet "OK" als er een beter woord is.
 - Merk-uitdrukking: **"Clip it."** / **"Clip het."** (mag op splash, installer, README; niet overal herhalen).
-- Geen jargon in de UI waar het niet hoeft: "10 MB version for Discord" i.p.v. "bitrate limit".
+- Geen jargon in de UI waar het niet hoeft: "20 MB version for Discord" i.p.v. "bitrate limit".
 - Foutmeldingen: zeg wat er mis is en wat je kunt doen. Geen "An error occurred".
 
 ## 8. Checklist bij invoeren van deze huisstijl

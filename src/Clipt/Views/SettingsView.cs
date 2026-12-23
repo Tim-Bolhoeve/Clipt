@@ -61,8 +61,9 @@ public sealed class SettingsView : UserControl
         fp.Children.Add(change);
         Row(T("Main folder", "Hoofdmap"), fp, T("Clips go into <main folder>\\Clipt\\<game>.", "Clips komen in <hoofdmap>\\Clipt\\<game>."));
         Row(T("Default export", "Standaard export"), Choice(new[] { (T("Original", "Origineel"), "original"), (T("Small (size limit)", "Klein (groottelimiet)"), "small") }, S.DefaultExport, v => S.DefaultExport = v));
-        Row(T("Size limit", "Groottelimiet"), Choice(new[] { 8, 10, 25, 50, 100, 500 }.Select(n => ($"{n} MB", n)), S.SizeLimitMB, v => S.SizeLimitMB = v),
-            T("Discord: 10 MB without Nitro. The file always stays 0.05 MB under the limit.", "Discord: 10 MB zonder Nitro. Het bestand blijft altijd 0,05 MB onder de limiet."));
+        Row(T("Size limit", "Groottelimiet"), NumberBox(S.SizeLimitMB, 1, Settings.MaxSizeLimitMB, "MB", v => S.SizeLimitMB = v),
+            T($"Used by the small export buttons. Discord allows {Settings.DiscordFreeMB} MB without Nitro; if that ever changes, type the new limit here.",
+              $"Geldt voor de knoppen voor de kleine export. Discord staat {Settings.DiscordFreeMB} MB toe zonder Nitro; verandert dat ooit, typ dan hier de nieuwe limiet."));
         Row(null, Switch(T("Copy to clipboard after export", "Na export op klembord zetten"), S.ClipboardAfterExport, v => S.ClipboardAfterExport = v));
         Row(null, Switch(T("Sound when a clip is saved", "Geluidje bij opslaan clip"), S.ClipSound, v => S.ClipSound = v));
 
@@ -197,6 +198,31 @@ public sealed class SettingsView : UserControl
             if (cb.SelectedItem is ComboBoxItem { Tag: T v }) { set(v); App.SaveSettings(); }
         };
         return cb;
+    }
+
+    /// <summary>Whole number the user types; saved while typing as soon as it is valid, put back in range on leaving the box.</summary>
+    static FrameworkElement NumberBox(int current, int min, int max, string unit, Action<int> set)
+    {
+        var box = new TextBox { Text = $"{current}", Width = 70, MaxLength = $"{max}".Length };
+        void Leave()
+        {
+            // Setting the text saves it (TextChanged); empty or not a number: back to the last good value.
+            box.Text = $"{(int.TryParse(box.Text, out int v) ? Math.Clamp(v, min, max) : current)}";
+        }
+        box.PreviewTextInput += (_, e) => e.Handled = !e.Text.All(char.IsAsciiDigit);
+        box.TextChanged += (_, _) =>
+        {
+            if (!int.TryParse(box.Text, out int v) || v < min || v > max || v == current) return;
+            current = v;
+            set(v);
+            App.SaveSettings();
+        };
+        box.LostKeyboardFocus += (_, _) => Leave();
+        box.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Leave(); box.SelectAll(); e.Handled = true; } };
+        var p = new StackPanel { Orientation = Orientation.Horizontal };
+        p.Children.Add(box);
+        p.Children.Add(new TextBlock { Text = unit, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) });
+        return p;
     }
 
     CheckBox Switch(string text, bool value, Action<bool> set)

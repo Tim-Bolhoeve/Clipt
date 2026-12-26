@@ -1,6 +1,6 @@
 ﻿# Clipt — plan (tijdelijke naam)
 
-Status (2026-12-26): **uitgebracht en in gebruik**, nieuwste release 0.6.2. Repo (openbaar): https://github.com/Tim-Bolhoeve/Clipt. Secties 8b–8f beschrijven hoe elke fase toen is opgeleverd; bij verschil gelden sectie 6 en de nieuwste sectie. Resultaten fase 0: `spikes/SPIKES.md`.
+Status (2026-12-27): **uitgebracht en in gebruik**, nieuwste release 0.7.0. Repo (openbaar): https://github.com/Tim-Bolhoeve/Clipt. Secties 8b–8f beschrijven hoe elke fase toen is opgeleverd; bij verschil gelden sectie 6 en de nieuwste sectie. Resultaten fase 0: `spikes/SPIKES.md`.
 Doel: lichte clip-software à la ShadowPlay / SteelSeries Moments voor Windows, voor gebruik tussen vrienden.
 Druk op een hotkey → de afgelopen *x* seconden worden een clip → bewerken in de eigen editor → exporteren als MP4 (origineel of gegarandeerd onder de groottelimiet, standaard 20 MB).
 

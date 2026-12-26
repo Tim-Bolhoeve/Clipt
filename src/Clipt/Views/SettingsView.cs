@@ -71,12 +71,12 @@ public sealed class SettingsView : UserControl
         long used = ClipStorage.TotalBytes(S.ClipsFolder);
         Row(T("Max. clip storage", "Max. opslag clips"), Choice(new[] { (T("Unlimited", "Onbeperkt"), 0) }.Concat(new[] { 10, 25, 50, 100, 200, 500 }.Select(n => ($"{n} GB", n))), S.MaxStorageGB, v => S.MaxStorageGB = v),
             T($"In use now: {ClipStorage.FormatBytes(used)}. Above the limit you get a notification.", $"Nu in gebruik: {ClipStorage.FormatBytes(used)}. Daarboven krijg je een melding."));
-        var auto = new CheckBox { Content = T("Delete the oldest clips automatically above the limit (favorites ★ always stay)", "Oudste clips automatisch verwijderen boven de limiet (favorieten ★ blijven altijd)"), IsChecked = S.AutoCleanup, Style = (Style)FindResource("Switch"), Margin = new Thickness(0, 4, 0, 4) };
+        var auto = new CheckBox { Content = T("Delete the oldest clips automatically above the limit (favorites ★ and clips in the video editor always stay)", "Oudste clips automatisch verwijderen boven de limiet (favorieten ★ en clips in de video-editor blijven altijd)"), IsChecked = S.AutoCleanup, Style = (Style)FindResource("Switch"), Margin = new Thickness(0, 4, 0, 4) };
         auto.Click += (_, _) =>
         {
             if (auto.IsChecked == true && MessageBox.Show(Window.GetWindow(this)!,
-                    T("Clips above the limit are then deleted for good (not to the recycle bin), oldest first.\nGive clips you want to keep a star ★.\n\nTurn on?",
-                      "Clips boven de limiet worden dan definitief verwijderd (niet naar de prullenbak), de oudste eerst.\nGeef clips die je wilt houden een ster ★.\n\nAanzetten?"),
+                    T("Clips above the limit are then deleted for good (not to the recycle bin), oldest first.\nGive clips you want to keep a star ★. Clips in the video editor stay too.\n\nTurn on?",
+                      "Clips boven de limiet worden dan definitief verwijderd (niet naar de prullenbak), de oudste eerst.\nGeef clips die je wilt houden een ster ★. Clips in de video-editor blijven ook staan.\n\nAanzetten?"),
                     T("Automatic cleanup", "Automatisch opruimen"), MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
             {
                 auto.IsChecked = false;

@@ -298,7 +298,7 @@ public sealed class EditorView : UserControl, IDisposable
         _exportSmall.Content = T($"Export {limit} MB", $"Exporteer {limit} MB");
         var (w, h, _, _) = _edit.CropPixels(_info);
         double len = _edit.Length;
-        var plan = SmallPlan.Make(w, h, _info.Fps, len, limit);
+        var plan = Exporter.PlanSmall(_info, _edit, limit);
         string text;
         if (plan.TooLong) text = T($"Too long for {limit} MB: make the clip shorter than ± {plan.MaxSeconds:0} s.", $"Te lang voor {limit} MB: maak de clip korter dan ± {plan.MaxSeconds:0} s.");
         else

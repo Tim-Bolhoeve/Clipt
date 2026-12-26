@@ -61,6 +61,8 @@ public sealed class Settings
     [JsonIgnore] public string ExportsFolder => Path.Combine(MainFolder, "Clipt exports");
 
     public static string AppDataFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Clipt");
+    /// <summary>The video editor's project (written by the window, read by the recorder's cleanup).</summary>
+    public static string ProjectFile => Path.Combine(AppDataFolder, "project.json");
     public static string DefaultPath => Path.Combine(AppDataFolder, "settings.json");
 
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true, ReadCommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };

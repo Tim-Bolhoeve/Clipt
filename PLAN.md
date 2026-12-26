@@ -1,12 +1,11 @@
 ﻿# Clipt — plan (tijdelijke naam)
 
-Status: **fase 5 (installer + auto-update) gebouwd tot vlak vóór de eerste release; Tim test vanaf de release** — fases 2–4 gebouwd — fase 1 (recorder-MVP) getest (game + eigen stem ok) — fase 0 afgerond — resultaten in `spikes/SPIKES.md`. Repo: https://github.com/Tim-Bolhoeve/Clipt Opgesteld 2026-12-10, bijgewerkt 2026-12-10 (feedback ronde 1 + 2).
+Status (2026-12-26): **uitgebracht en in gebruik**, nieuwste release 0.6.2. Repo (openbaar): https://github.com/Tim-Bolhoeve/Clipt. Secties 8b–8f beschrijven hoe elke fase toen is opgeleverd; bij verschil gelden sectie 6 en de nieuwste sectie. Resultaten fase 0: `spikes/SPIKES.md`.
 Doel: lichte clip-software à la ShadowPlay / SteelSeries Moments voor Windows, voor gebruik tussen vrienden.
 Druk op een hotkey → de afgelopen *x* seconden worden een clip → bewerken in de eigen editor → exporteren als MP4 (origineel of gegarandeerd onder de groottelimiet, standaard 20 MB).
 
 ## Open beslissingen
 - **Definitieve naam** — "Clipt" is tijdelijk.
-- **GitHub-repo** — bestaat nog niet. Moet er zijn vóór de eerste release aan vrienden (de update-check leest de releases). Repo (of in elk geval de releases) moet **openbaar** zijn; een privé-repo vraagt een token in de app → niet doen.
 
 ## Scope versie 1
 **Niet in v1** (bewust uitgesteld, scheelt veel testen/debuggen):
@@ -144,7 +143,7 @@ Voordeel: crasht de editor, dan blijft de opname gewoon doorlopen.
   - **cut-tool:** splitsen op de playhead (`S`), stuk selecteren en weg (`Del`); meerdere cuts mogelijk;
   - per audiospoor: golfvorm, **volume-slider 0–200 %**, mute, solo.
 - **Crop-tool:** kader over de preview, vrij of met presets 16:9 / 9:16 (TikTok/Shorts) / 1:1 / 4:3.
-- **Live 10 MB-indicator** tijdens het trimmen ("720p30 — knip 20 s weg voor 720p60").
+- **Live indicator voor de kleine export** tijdens het trimmen ("720p30 — knip 20 s weg voor 720p60").
 - **Sneltoetsen:** spatie = play/pauze, `I`/`O` = in/uit-punt, `←`/`→` = frame, `Ctrl+Z`/`Ctrl+Y`.
 - **Niet-destructief:** bewerkingen in `clip.mp4.json` naast de clip; het origineel blijft altijd intact.
 
@@ -153,37 +152,38 @@ Voordeel: crasht de editor, dan blijft de opname gewoon doorlopen.
 Eén gemixt spoor omdat Discord, browsers en telefoons alleen het eerste spoor afspelen. Optie "losse sporen behouden" voor wie verder wil in DaVinci/Premiere.
 
 ### 5.1 Exportflow
-1. Gebruiker kiest **Origineel** of **10 MB** en klikt Exporteren.
-2. **Elke export opent een "Opslaan als"-venster**: de gebruiker kiest map en naam. Voorstel: `<clipnaam>.mp4` / `<clipnaam> (10MB).mp4`, startmap = laatst gebruikte map (eerste keer `C:\Clipt\exports`).
+1. Gebruiker kiest **Origineel** of de **kleine versie** (groottelimiet, standaard 20 MB) en klikt Exporteren.
+2. **Elke export opent een "Opslaan als"-venster**: de gebruiker kiest map en naam. Voorstel: `<clipnaam>.mp4` / `<clipnaam> (20MB).mp4`, startmap = laatst gebruikte map (eerste keer `<hoofdmap>\Clipt exports`).
 3. Bestand wordt opgeslagen op die plek **én** op het klembord gezet (als bestand), zodat je in Discord direct `Ctrl+V` doet. Klembord is een instelling (standaard aan).
 4. Afsluitend: melding "Opgeslagen + op klembord" met knop *Map openen*.
 
 ### 5.2 Origineel
 Zelfde resolutie (of crop-formaat), bitrate = opnamebitrate, hardware-encoder (60 s duurt een paar seconden). Geen bewerkingen → bestand gewoon kopiëren.
 
-### 5.3 10 MB — gegarandeerd ≤ 9,95 MB
+### 5.3 Kleine export — gegarandeerd ≤ limiet − 0,05 MB (standaard 20 → 19,95 MB)
 ```
-LIMIT        = 9_950_000 bytes      // 9,95 MB; ook onder 10 MiB, dus veilig voor Discord
+LIMIT        = limiet × 1_000_000 − 50_000 bytes   // MB, dus ook onder dezelfde waarde in MiB: veilig voor Discord
+onbewerkt en past al → kopie zonder hercoderen
 d            = duur na cuts (s)
 audio_kbps   = d ≤ 60 → 128 | d ≤ 180 → 96 | anders 64      (AAC stereo)
 budget_bits  = LIMIT × 8 × 0,96                              // 4% marge voor container/afwijking
-video_kbps   = budget_bits / d / 1000 − audio_kbps
-te weinig (< ~300 kbps) → weigeren: "clip te lang voor 10 MB, max ±N s"
+video_kbps   = budget_bits / d / 1000 − audio_kbps            // nooit meer dan de bitrate van de "origineel"-export
+te weinig (< 150 kbps) → weigeren: "clip te lang voor N MB, max ±N s"
 
-resolutie-trap (nooit boven bron/crop): 1080p60 → 720p60 → 720p30 → 540p30 → 480p30
+resolutie-trap (nooit boven bron/crop): 1080p60 → 720p60 → 720p30 → 540p30 → 480p30 → 360p30
 kies de hoogste trap met ≥ 0,04 bit per pixel per frame
 
 encode: libx264 2-pass, preset slow (beste kwaliteit per bit, grootte binnen ±2%)
-controle: bestand > LIMIT → video_kbps × (LIMIT/werkelijk) × 0,97, opnieuw (max 3×),
-          daarna een trap lager. Nooit stilletjes een te groot bestand opleveren.
+controle: bestand > LIMIT → video_kbps × (LIMIT/werkelijk) × 0,97, opnieuw (max. 6 pogingen),
+          vanaf de derde ook een trap lager. Nooit stilletjes een te groot bestand opleveren.
 ```
-Uitkomst in de praktijk: 15 s → 1080p60, 30 s → 720p60, 60 s → 720p30.
+Uitkomst bij 20 MB: tot ± 30 s 1080p60, tot ± 65 s 720p60, daarboven 720p30 en lager.
 
 ### 5.4 Delen naar Discord (via webhook, niet via de bot) — ⏸ LATER, niet in v1
 - **Probleem met de bot:** die draait alleen op Tims pc. Staat die uit, dan kan niemand delen, en vrienden zouden hun bestand eerst naar Tims pc moeten sturen (poorten openzetten e.d.). Niet geschikt.
 - **Oplossing: Discord-webhook.** Een webhook is een URL die bij één kanaal hoort (Serverinstellingen → Integraties → Webhooks). Clipt uploadt de export daarmee **rechtstreeks naar Discord**, vanaf elke pc, zonder dat er een bot of server hoeft te draaien.
   - Bericht verschijnt met de naam van de vriend (instelling "Weergavenaam"), plus optioneel tekst en de gamenaam.
-  - Uploadlimiet = die van de server (zonder boosts 10 MB) → delen gebruikt automatisch de 10 MB-export; per doel instelbaar hoger als de server geboost is. Actuele limieten checken bij het bouwen.
+  - Uploadlimiet = die van de server (zonder boosts; waarde checken bij het bouwen) → delen gebruikt automatisch de kleine export; per doel instelbaar hoger als de server geboost is. Actuele limieten checken bij het bouwen.
   - Meerdere doelen mogelijk (instelling: naam + webhook-URL).
 - **Veiligheid:** wie de URL heeft, kan in dat kanaal posten. Dus nooit in de code of de (toekomstige) repo zetten, maar in de instellingen plakken (of als los configbestand naar vrienden sturen). Gelekt → webhook verwijderen en nieuwe maken.
 - **Rol van Tims bot (optioneel, later):** als hij aan staat kan hij er iets extra's mee doen in `#clips` (reacties, clips tellen, "clip van de week"), maar delen werkt ook zonder.
@@ -210,15 +210,15 @@ Uitkomst in de praktijk: 15 s → 1080p60, 30 s → 720p60, 60 s → 720p30.
 | Discord opnemen (apart spoor) | aan | uit |
 | Microfoon | standaard-mic (volgt Windows) | elke mic, of uit |
 | Mic-volume | 100 % | 0–200 % |
-| Hoofdmap | `C:\Clipt` (clips + buffer) | elke map |
-| Buffer | schijf (in hoofdmap) | RAM |
+| Hoofdmap | Video's van de gebruiker (clips in `Clipt`, exports in `Clipt exports`) | elke map |
+| Buffer | schijf (`%LOCALAPPDATA%\Clipt\buffer`) | — |
 | Export: na opslaan naar klembord | aan | uit |
 | Standaard-export | Origineel | klein (groottelimiet) |
 | Groottelimiet | 20 MB (19,95; Discord zonder Nitro sinds aug. 2026) | vrij in te vullen, 1–1000 MB; de exportknoppen volgen deze waarde. Oude standaard 10 wordt eenmalig 20 (`Settings.Migrate`) |
 | Melding bij clip | geluid + overlay | alleen geluid, niets |
 | Opstarten met Windows | aan (in tray) | uit |
 | Pauzeren bij vergrendeld scherm | aan | uit |
-| Max. opslag clips | 50 GB (waarschuwing) | auto-opruimen oudste niet-favorieten |
+| Max. opslag clips | 50 GB (waarschuwing) | auto-opruimen van de oudste clips; favorieten en clips in het video-project blijven |
 
 Instellingen in `%APPDATA%\Clipt\settings.json`.
 
@@ -236,8 +236,8 @@ Ideeën van Tim voor later (2026-12-23, nog niet uitgewerkt):
 
 **In v1:**
 1. Klembord na export — plus altijd opslaan via "Opslaan als" (zie 5.1).
-2. Live 10 MB-kwaliteitsindicator in de editor (zie 4).
-3. Game-herkenning, alles onder één hoofdmap `C:\Clipt\clips\<Game|Bureaublad>` (zie 3.5).
+2. Live kwaliteitsindicator voor de kleine export in de editor (zie 4).
+3. Game-herkenning, alles onder één hoofdmap `<hoofdmap>\Clipt\<Game|Bureaublad>` (zie 3.5).
 4. Seconden na de hotkey (standaard 0) + aanpasbare hotkey, standaard `Alt+Z` (zie 3.4).
 5. Auto-update via GitHub Releases met popup "Nieuwe versie beschikbaar" (zie 10).
 
@@ -381,14 +381,12 @@ Open: installer is niet ondertekend (SmartScreen-waarschuwing bij vrienden, alle
 - Eigen updater bouwen kan ook, maar dat is precies het foutgevoelige stuk (bestanden in gebruik, half-geüpdatete installaties) dat Velopack al oplost.
 
 **Flow:**
-1. Bij het starten van `Clipt.Recorder.exe` (dus ook bij opstarten met Windows): check op GitHub of er een nieuwere release is (versie in de tag, bv. `v1.2.0`). Draait de pc dagen door, dan ook 1× per 24 uur.
+1. Alleen als iemand het venster bewust opent: check op GitHub of er een nieuwere release is. De recorder checkt niet op de achtergrond (sinds 0.5.2).
 2. Geen internet / GitHub onbereikbaar → stil overslaan, nooit een foutmelding.
-3. Nieuwe versie → **popup**: "Nieuwe versie beschikbaar — Clipt 1.2.0 (je hebt 1.1.0)" met korte release-notes en de knoppen **Update** / **Later** en het **kruisje**.
-   - **Niet tijdens een fullscreen game**: dan wacht de popup tot de game afgesloten/geminimaliseerd is (`SHQueryUserNotificationState`), zodat hij nooit je game onderbreekt.
-   - Niet tijdens een lopende export of het opslaan van een clip.
-4. **Later** of **kruisje** → niets doen; bij de volgende start komt de popup terug.
+3. Nieuwe versie → **popup**: "Nieuwe versie beschikbaar — Clipt 1.2.0 (je hebt 1.1.0)" met korte release-notes en de knoppen **Update** / **Later** en het **kruisje**. Niet tijdens een lopende export.
+4. **Later** of **kruisje** → niets doen; de volgende keer dat het venster opent komt de popup terug.
 5. **Update** → recorder en editor sluiten → nieuwe versie wordt op de achtergrond gedownload en geïnstalleerd (klein voortgangsvenster) → Clipt start opnieuw en meldt "Bijgewerkt naar 1.2.0".
-6. Instellingen (`%APPDATA%\Clipt`) en clips (`C:\Clipt`) worden nooit aangeraakt door een update.
+6. Instellingen (`%APPDATA%\Clipt`) en clips worden nooit aangeraakt door een update.
 
 **Release maken (Tim):** één script (`release.ps1 1.2.0`) dat bouwt, met Velopack verpakt en de release met release-notes op GitHub zet (via `gh`). Daarna is het klaar; vrienden krijgen de popup bij hun volgende start.
 
@@ -401,4 +399,6 @@ Feature request van een vriend: van meerdere clips één video maken. Apart side
 - **Export** (`ProjectExporter`): per zichtbaar stuk een eigen ffmpeg-invoer, op exact aantal frames geknipt → concat; audio via amix. Grootste bronresolutie, max. 60 fps. 40 stukken 1080p: ~1,1 GB RAM in ffmpeg tijdens de export.
 - **Clips** komen er in hun geheel in (mix-spoor); knippen/bijsnijden uit de simpele editor telt niet mee.
 - **Dev-checks:** `--smoke <clip> <png> studio` en `--test-project <map> <clips…>`.
-- **Later:** paneel rechts van de preview (spiegelbeeld van de cliplijst) met effecten en opties van het geselecteerde stuk; daarin: fade-in/fade-out (per stuk, filter in `ProjectExporter.Build` + preview), volume per stuk, meerdere projecten, automatisch opruimen laten letten op clips die in het project zitten.
+- **Later:** paneel rechts van de preview (spiegelbeeld van de cliplijst) met effecten en opties van het geselecteerde stuk; daarin: fade-in/fade-out (per stuk, filter in `ProjectExporter.Build` + preview), volume per stuk, meerdere projecten.
+- **Opruimen:** automatisch opruimen slaat clips over die in `project.json` staan; is het project onleesbaar, dan wordt er niets verwijderd (`ClipStorage.ProjectClips`).
+- **Let op in filtergrafen:** nooit een oneindige bron (`apad`, `anullsrc`, `color`) alleen met `trim` afkappen: onder belasting stopte ffmpeg dan soms nooit. Altijd een eigen einde geven (`whole_dur`, `d=`) en `-t` op de uitvoer.

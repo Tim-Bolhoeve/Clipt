@@ -256,12 +256,17 @@ public sealed unsafe class RecorderApp : IDisposable
         {
             try
             {
-                var (bytes, deleted) = ClipStorage.Enforce(s.ClipsFolder, s.MaxStorageGB, s.AutoCleanup);
+                var (bytes, deleted) = ClipStorage.Enforce(s.ClipsFolder, s.MaxStorageGB, s.AutoCleanup, Settings.ProjectFile);
                 if (deleted > 0) Log.Info($"cleanup: {deleted} old clip(s) deleted, now {ClipStorage.FormatBytes(bytes)}");
                 else if (bytes > s.MaxStorageGB * 1_000_000_000L && DateTime.Now - _lastStorageWarning > TimeSpan.FromDays(1))
                 {
                     _lastStorageWarning = DateTime.Now;
-                    _tray.Invoke(() => _tray.Notify(T("Clipt: folder almost full", "Clipt: map bijna vol"),
+                    // With cleanup on, what is left is kept on purpose, so turning it on is no advice.
+                    if (s.AutoCleanup)
+                        _tray.Invoke(() => _tray.Notify(T("Clipt: folder almost full", "Clipt: map bijna vol"),
+                            T($"Your clips take {ClipStorage.FormatBytes(bytes)} (limit {s.MaxStorageGB} GB). Favorites and clips in the video editor are not deleted automatically.",
+                              $"Je clips nemen {ClipStorage.FormatBytes(bytes)} in (limiet {s.MaxStorageGB} GB). Favorieten en clips in de video-editor worden niet automatisch verwijderd.")));
+                    else _tray.Invoke(() => _tray.Notify(T("Clipt: folder almost full", "Clipt: map bijna vol"),
                         T($"Your clips take {ClipStorage.FormatBytes(bytes)} (limit {s.MaxStorageGB} GB). Clean up, or turn on automatic cleanup in Settings.",
                           $"Je clips nemen {ClipStorage.FormatBytes(bytes)} in (limiet {s.MaxStorageGB} GB). Ruim op, of zet automatisch opruimen aan in Instellingen.")));
                 }

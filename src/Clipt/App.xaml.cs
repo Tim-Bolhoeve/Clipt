@@ -116,6 +116,9 @@ public partial class App : Application
                 await Media.Exporter.ExportOriginalAsync(info, edit, Path.Combine(outDir, "trimmed.mp4"), prog, default);
                 Log.Info($"original trimmed: {new FileInfo(Path.Combine(outDir, "trimmed.mp4")).Length:N0} bytes, {sw.Elapsed.TotalSeconds:0.0}s");
                 sw.Restart();
+                var whole = await Media.Exporter.ExportSmallAsync(info, plain, Settings.SizeLimitMB, Path.Combine(outDir, "small-untouched.mp4"), prog, default);
+                Log.Info($"small untouched {whole.Label} copy={whole.Copy}: {new FileInfo(Path.Combine(outDir, "small-untouched.mp4")).Length:N0} bytes, {sw.Elapsed.TotalSeconds:0.0}s");
+                sw.Restart();
                 var plan = await Media.Exporter.ExportSmallAsync(info, edit, Settings.SizeLimitMB, Path.Combine(outDir, "small.mp4"), prog, default);
                 Log.Info($"small {plan.Label}: {new FileInfo(Path.Combine(outDir, "small.mp4")).Length:N0} bytes, {sw.Elapsed.TotalSeconds:0.0}s");
 
@@ -212,7 +215,7 @@ public partial class App : Application
         win.Close();
     }
 
-    /// <summary>Dev check on a scratch folder: 6 fake clips of 1 MB (one favourite), limit 3.5 MB → oldest non-favourites go.</summary>
+    /// <summary>Dev check on a scratch folder: 6 fake clips of 1 MB (one favourite, one in a project), limit 3.5 MB → oldest non-favourites go.</summary>
     /// <summary>Dev check: is this exe seen as installed, and does it find a newer release?</summary>
     void TestUpdate(string outFile)
     {
@@ -236,9 +239,17 @@ public partial class App : Application
             File.SetLastWriteTime(f, t.AddHours(i)); // clip0 oldest, clip5 newest
         }
         ClipStorage.SetFavorite(clips, Path.Combine(clips, "GameB", "clip1.mp4"), true);
-        var warn = ClipStorage.Enforce(clips, 3_500_000L, autoDelete: false);
+        // clip0 (the oldest) is in the video editor's project.
+        string project = Path.Combine(dir, "project.json");
+        var p = Media.Project.New();
+        p.Tracks[0].Items.Add(new() { Path = Path.Combine(clips, "GameA", "clip0.mp4"), Out = 5, SourceLength = 5 });
+        p.Save(project);
+        File.WriteAllText(project + ".broken", "{");
+        var broken = ClipStorage.Enforce(clips, 3_500_000L, autoDelete: true, project + ".broken");
+        Log.Info($"unreadable project: deleted {broken.Deleted}");
+        var warn = ClipStorage.Enforce(clips, 3_500_000L, autoDelete: false, project);
         Log.Info($"no auto: {warn.Bytes:N0} bytes, deleted {warn.Deleted}");
-        var res = ClipStorage.Enforce(clips, 3_500_000L, autoDelete: true);
+        var res = ClipStorage.Enforce(clips, 3_500_000L, autoDelete: true, project);
         Log.Info($"auto: {res.Bytes:N0} bytes, deleted {res.Deleted}; left: {string.Join(", ", ClipStorage.Clips(clips).Select(c => c.Name).Order())}");
         Shutdown();
     }

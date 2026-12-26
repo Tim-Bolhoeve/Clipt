@@ -181,6 +181,9 @@ public sealed class ClipEdit
 /// <summary>Resolution/fps/bitrate choice for the size-limited export (PLAN.md 5.3). Height = output height.</summary>
 public sealed record SmallPlan(int Height, int Fps, int VideoKbps, int AudioKbps, bool TooLong, double MaxSeconds)
 {
+    /// <summary>The clip already fits: copied without re-encoding.</summary>
+    public bool Copy { get; init; }
+
     static readonly (int h, int f)[] Ladder = { (1080, 60), (720, 60), (720, 30), (540, 30), (480, 30), (360, 30) };
     const double MinBpp = 0.04;
 
@@ -197,11 +200,13 @@ public sealed record SmallPlan(int Height, int Fps, int VideoKbps, int AudioKbps
 
     static double PixelsPerFrame(int w, int h, int height) => (double)w / Math.Max(1, h) * height * height;
 
-    public static SmallPlan Make(int w, int h, double fps, double duration, int limitMb, double reduce = 1.0, int skipSteps = 0)
+    /// <param name="maxBitrate">Bitrate of the "original" export (bit/s): the small one never gets more.</param>
+    public static SmallPlan Make(int w, int h, double fps, double duration, int limitMb, long maxBitrate, double reduce = 1.0, int skipSteps = 0)
     {
         int audio = AudioFor(duration);
         double budget = BudgetKbits(limitMb);
-        int video = (int)((budget / Math.Max(0.5, duration) - audio) * reduce);
+        double room = budget / Math.Max(0.5, duration) - audio;
+        int video = (int)(room * reduce);
         double maxSeconds = budget / (150 + audio);
         if (video < 150) return new SmallPlan(0, 0, video, audio, true, maxSeconds);
 
@@ -212,13 +217,14 @@ public sealed record SmallPlan(int Height, int Fps, int VideoKbps, int AudioKbps
             var (sh, sf) = steps[i];
             if (video * 1000.0 / (PixelsPerFrame(w, h, sh) * sf) >= MinBpp) { pick = steps[i]; break; }
         }
-        return new SmallPlan(pick.H, pick.Fps, video, audio, false, maxSeconds);
+        // The step follows from the room there is; more bits than the source has would only make the file bigger, not better.
+        return new SmallPlan(pick.H, pick.Fps, (int)(Math.Min(room, maxBitrate / 1000.0) * reduce), audio, false, maxSeconds);
     }
 
     /// <summary>Seconds to cut away so the next better step fits, or null when already at the top.</summary>
     public (double Seconds, string Label)? NextStepHint(int w, int h, double fps, double duration, int limitMb)
     {
-        if (TooLong) return null;
+        if (TooLong || Copy) return null;
         var steps = Steps(h, fps);
         int idx = steps.IndexOf((Height, Fps));
         if (idx <= 0) return null;
@@ -250,6 +256,23 @@ public static class Exporter
 
     static string F(double v) => v.ToString("0.####", Inv);
 
+    /// <summary>Bitrate for the "original" export: the source's own, less when part of the picture is cropped away.</summary>
+    static long OriginalBitrate(ClipInfo info, int cropW, int cropH)
+    {
+        double area = (double)cropW * cropH / Math.Max(1, info.Width * info.Height);
+        return Math.Max(2_000_000, (long)(Math.Max(2_000_000, info.VideoBitrate) * Math.Clamp(area * 1.15, 0.3, 1)));
+    }
+
+    /// <summary>What the size-limited export will make of this edit.</summary>
+    public static SmallPlan PlanSmall(ClipInfo info, ClipEdit edit, int limitMb)
+    {
+        var (w, h, _, _) = edit.CropPixels(info);
+        // Nothing changed and it fits as it is (192 kbps mix track, some room to spare): no re-encode needed.
+        if (edit.IsUntouched(info) && (info.VideoBitrate + 200_000) / 8 * info.Duration < SmallPlan.LimitBytes(limitMb) * 0.97)
+            return new SmallPlan(h, (int)Math.Round(info.Fps), (int)(info.VideoBitrate / 1000), 192, false, 0) { Copy = true };
+        return SmallPlan.Make(w, h, info.Fps, edit.Length, limitMb, OriginalBitrate(info, w, h));
+    }
+
     public static async Task ExportOriginalAsync(ClipInfo info, ClipEdit edit, string output, IProgress<double> progress, CancellationToken ct)
     {
         if (edit.IsUntouched(info))
@@ -259,8 +282,7 @@ public static class Exporter
             return;
         }
         var (cw, ch, _, _) = edit.CropPixels(info);
-        double area = (double)cw * ch / Math.Max(1, info.Width * info.Height);
-        long br = Math.Max(2_000_000, (long)(Math.Max(2_000_000, info.VideoBitrate) * Math.Clamp(area * 1.15, 0.3, 1)));
+        long br = OriginalBitrate(info, cw, ch);
         var errors = new List<string>();
         foreach (var enc in Encoders)
         {
@@ -283,11 +305,18 @@ public static class Exporter
     public static async Task<SmallPlan> ExportSmallAsync(ClipInfo info, ClipEdit edit, int limitMb, string output, IProgress<double> progress, CancellationToken ct)
     {
         var (cw, ch, _, _) = edit.CropPixels(info);
+        if (PlanSmall(info, edit, limitMb) is { Copy: true } copy)
+        {
+            await ExportOriginalAsync(info, edit, output, progress, ct);
+            long size = new FileInfo(output).Length;
+            Log.Info($"export small: copied, {size:N0} bytes");
+            if (size <= SmallPlan.LimitBytes(limitMb)) return copy;
+        }
         string log = Path.Combine(Path.GetTempPath(), $"clipt_2pass_{Environment.ProcessId}_{Environment.TickCount64}");
         double length = edit.Length;
         try
         {
-            return await FitAsync(cw, ch, info.Fps, length, limitMb, output, async plan =>
+            return await FitAsync(cw, ch, info.Fps, length, limitMb, OriginalBitrate(info, cw, ch), output, async plan =>
             {
                 string vf = $"scale=-2:{plan.Height}:flags=lanczos,fps={plan.Fps}";
                 string x264 = $"-c:v libx264 -preset slow -b:v {plan.VideoKbps}k -pix_fmt yuv420p -passlogfile \"{log}\"";
@@ -304,14 +333,14 @@ public static class Exporter
     }
 
     /// <summary>Runs an encode for a size-limited plan until the file fits: less bitrate first, then lower steps.</summary>
-    internal static async Task<SmallPlan> FitAsync(int w, int h, double fps, double length, int limitMb, string output, Func<SmallPlan, Task> encode)
+    internal static async Task<SmallPlan> FitAsync(int w, int h, double fps, double length, int limitMb, long maxBitrate, string output, Func<SmallPlan, Task> encode)
     {
         long limit = SmallPlan.LimitBytes(limitMb);
         double reduce = 1.0;
         int skip = 0;
         for (int attempt = 0; attempt < 6; attempt++)
         {
-            var plan = SmallPlan.Make(w, h, fps, length, limitMb, reduce, skip);
+            var plan = SmallPlan.Make(w, h, fps, length, limitMb, maxBitrate, reduce, skip);
             if (plan.TooLong) throw new InvalidOperationException(T($"Clip is too long for {limitMb} MB (max ± {plan.MaxSeconds:0} s). Make it shorter.", $"Clip is te lang voor {limitMb} MB (max ± {plan.MaxSeconds:0} s). Maak hem korter."));
             await encode(plan);
             long size = new FileInfo(output).Length;
@@ -365,7 +394,7 @@ public static class Exporter
             labels.Add($"[s{i}]");
         }
         string full = cut ? "[mixfull]" : "[mix]";
-        if (labels.Count == 0) g.Append($"anullsrc=r=48000:cl=stereo,atrim=duration={F(e.Out - e.In)}{full}");
+        if (labels.Count == 0) g.Append($"anullsrc=r=48000:cl=stereo:d={F(e.Out - e.In)},atrim=duration={F(e.Out - e.In)}{full}");
         else if (labels.Count == 1) g.Append($"{labels[0]}alimiter=limit=0.97:level=false{full}");
         else g.Append($"{string.Concat(labels)}amix=inputs={labels.Count}:normalize=0:duration=longest,alimiter=limit=0.97:level=false{full}");
         if (cut)

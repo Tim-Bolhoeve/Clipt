@@ -103,18 +103,36 @@ public static class ClipStorage
 
     public static long TotalBytes(string clipsFolder) => Clips(clipsFolder).Sum(f => f.Length);
 
+    /// <summary>Full paths of the clips used in a video editor project; null when the project exists but can't be read.</summary>
+    public static HashSet<string>? ProjectClips(string projectFile)
+    {
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!File.Exists(projectFile)) return used;
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(projectFile));
+            foreach (var track in doc.RootElement.GetProperty("Tracks").EnumerateArray())
+                foreach (var item in track.GetProperty("Items").EnumerateArray())
+                    if (item.GetProperty("Path").GetString() is { Length: > 0 } path) used.Add(Path.GetFullPath(path));
+            return used;
+        }
+        catch (Exception e) { Log.Warn($"cleanup: project unreadable: {e.Message}"); return null; }
+    }
+
     /// <summary>
     /// When the clips take more than the limit: with autoDelete, deletes the oldest non-favourite clips (permanently, with
-    /// their edit files) until 90 % of the limit is left; the newest clip is never touched. Returns (bytes now, clips deleted).
+    /// their edit files) until 90 % of the limit is left; the newest clip and clips used in the video editor's project are
+    /// never touched (project unreadable: nothing is deleted). Returns (bytes now, clips deleted).
     /// </summary>
-    public static (long Bytes, int Deleted) Enforce(string clipsFolder, int limitGb, bool autoDelete) =>
-        Enforce(clipsFolder, limitGb * 1_000_000_000L, autoDelete);
+    public static (long Bytes, int Deleted) Enforce(string clipsFolder, int limitGb, bool autoDelete, string projectFile) =>
+        Enforce(clipsFolder, limitGb * 1_000_000_000L, autoDelete, projectFile);
 
-    public static (long Bytes, int Deleted) Enforce(string clipsFolder, long limitBytes, bool autoDelete)
+    public static (long Bytes, int Deleted) Enforce(string clipsFolder, long limitBytes, bool autoDelete, string projectFile)
     {
         var clips = Clips(clipsFolder);
         long total = clips.Sum(f => f.Length);
         if (limitBytes <= 0 || total <= limitBytes || !autoDelete) return (total, 0);
+        if (ProjectClips(projectFile) is not { } inProject) return (total, 0);
 
         long target = (long)(limitBytes * 0.9);
         var favs = LoadFavorites(clipsFolder);
@@ -122,7 +140,7 @@ public static class ClipStorage
         foreach (var f in clips.Skip(1).OrderBy(f => f.LastWriteTimeUtc))
         {
             if (total <= target) break;
-            if (IsFavorite(favs, clipsFolder, f.FullName)) continue;
+            if (IsFavorite(favs, clipsFolder, f.FullName) || inProject.Contains(f.FullName)) continue;
             try
             {
                 long len = f.Length;

@@ -100,7 +100,7 @@ public sealed class MainWindow : Window
     {
         if (_studio != null) return _studio;
         if (!LeaveEditor()) return null;
-        _studio = new StudioView(clipsFolder ?? App.Settings.ClipsFolder, projectFile ?? Path.Combine(Clipt.Core.Settings.AppDataFolder, "project.json"));
+        _studio = new StudioView(clipsFolder ?? App.Settings.ClipsFolder, projectFile ?? Clipt.Core.Settings.ProjectFile);
         _host.Content = _studio;
         Select(_navStudio);
         return _studio;

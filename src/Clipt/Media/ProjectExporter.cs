@@ -30,7 +30,7 @@ public static class ProjectExporter
             var errors = new List<string>();
             foreach (var enc in Exporter.Encoders)
             {
-                string args = $"-y {inputs} -/filter_complex \"{graphFile}\" -map [v] -map [mix] {Exporter.EncoderArgs(enc, br)} -pix_fmt yuv420p -g {fps * 2} " +
+                string args = $"-y {inputs} -/filter_complex \"{graphFile}\" -map [v] -map [mix] {Exporter.EncoderArgs(enc, br)} -t {F(length)} -pix_fmt yuv420p -g {fps * 2} " +
                               $"-c:a aac -b:a 192k -movflags +faststart \"{output}\"";
                 try
                 {
@@ -49,11 +49,11 @@ public static class ProjectExporter
     /// <summary>Two-pass export that stays under the size limit (same steps as for a single clip).</summary>
     public static async Task<SmallPlan> ExportSmallAsync(Project p, IReadOnlyDictionary<string, ClipInfo> infos, int limitMb, string output, IProgress<double> progress, CancellationToken ct)
     {
-        var (w, h, fps, _) = Format(Used(p, infos));
+        var (w, h, fps, br) = Format(Used(p, infos));
         string graphFile = TempFile("graph"), log = TempFile("2pass");
         try
         {
-            return await Exporter.FitAsync(w, h, fps, p.Length, limitMb, output, async plan =>
+            return await Exporter.FitAsync(w, h, fps, p.Length, limitMb, br, output, async plan =>
             {
                 int ow = (int)Math.Round((double)w / h * plan.Height / 2) * 2;
                 string x264 = $"-c:v libx264 -preset slow -b:v {plan.VideoKbps}k -pix_fmt yuv420p -passlogfile \"{log}\"";
@@ -62,7 +62,7 @@ public static class ProjectExporter
                 await RunAsync($"-y {inputs} -/filter_complex \"{graphFile}\" -map [v] {x264} -pass 1 -an -f null NUL", length, progress, 0, 0.4, ct);
                 (inputs, graph, length) = Build(p, w, h, fps, ow, plan.Height, plan.Fps, audio: true);
                 await File.WriteAllTextAsync(graphFile, graph, ct);
-                await RunAsync($"-y {inputs} -/filter_complex \"{graphFile}\" -map [v] -map [mix] {x264} -pass 2 -c:a aac -b:a {plan.AudioKbps}k -movflags +faststart \"{output}\"",
+                await RunAsync($"-y {inputs} -/filter_complex \"{graphFile}\" -map [v] -map [mix] {x264} -pass 2 -t {F(length)} -c:a aac -b:a {plan.AudioKbps}k -movflags +faststart \"{output}\"",
                     length, progress, 0.4, 0.6, ct);
             });
         }
@@ -89,7 +89,7 @@ public static class ProjectExporter
         // Few decoder threads per input: with many clips, all of them being open at once would eat memory.
         void Input(string path, double? start, double length, string only) =>
             inputs.Append($"-threads 2 {only} {(start is double ss ? $"-ss {F(ss)} " : "")}-t {F(length)} -i \"{path}\" ");
-        void Gap(long frames) { if (frames > 0) g.Append($"color=black:s={w}x{h}:r={fps},format=yuv420p,setsar=1,trim=end_frame={frames},setpts=PTS-STARTPTS[p{part++}];"); }
+        void Gap(long frames) { if (frames > 0) g.Append($"color=black:s={w}x{h}:r={fps}:d={F(frames / (double)fps + 1)},format=yuv420p,setsar=1,trim=end_frame={frames},setpts=PTS-STARTPTS[p{part++}];"); }
 
         foreach (var s in p.VideoSegments())
         {
@@ -122,11 +122,12 @@ public static class ProjectExporter
             string trim = fromStart ? $"atrim=start={F(i.In)},asetpts=PTS-{F(i.In)}/TB," : "";
             g.Append($"[{input++}:a:0]{trim}aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo,adelay={(long)Math.Round(i.Start * 48000)}S:all=1[a{n++}];");
         }
-        if (n == 0) g.Append($"anullsrc=r=48000:cl=stereo,atrim=duration={F(length)}[mix]");
+        // Padding with an end of its own: "apad,atrim" sometimes never stops when the PC is busy, and the export hangs.
+        if (n == 0) g.Append($"anullsrc=r=48000:cl=stereo:d={F(length)},atrim=duration={F(length)}[mix]");
         else
         {
             for (int i = 0; i < n; i++) g.Append($"[a{i}]");
-            g.Append($"amix=inputs={n}:normalize=0:duration=longest,alimiter=limit=0.97:level=false:latency=1,apad,atrim=duration={F(length)}[mix]");
+            g.Append($"amix=inputs={n}:normalize=0:duration=longest,alimiter=limit=0.97:level=false:latency=1,apad=whole_dur={F(length)},atrim=duration={F(length)}[mix]");
         }
         return (inputs.ToString(), g.ToString(), length);
     }

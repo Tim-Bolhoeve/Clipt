@@ -28,7 +28,7 @@ public sealed record ClipInfo(string Path, double Duration, int Width, int Heigh
             {
                 var st = fc->streams[i];
                 var par = st->codecpar;
-                if (par->codec_type == AVMediaType.AVMEDIA_TYPE_VIDEO && w == 0)
+                if (par->codec_type == AVMediaType.AVMEDIA_TYPE_VIDEO && w == 0 && (st->disposition & AV_DISPOSITION_ATTACHED_PIC) == 0) // not the cover of a song
                 {
                     w = par->width; h = par->height;
                     fps = st->avg_frame_rate.den > 0 ? av_q2d(st->avg_frame_rate) : 60;

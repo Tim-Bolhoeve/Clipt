@@ -25,6 +25,10 @@ public sealed class StudioView : UserControl, IDisposable
     readonly MediaPool _pool = new();
     readonly ProjectPlayer _player = new();
     readonly ProjectTimeline _timeline = new();
+    readonly EffectsPanel _effects = new();
+    /// <summary>Sliders and text: one undo step, 0.4 s after the last change.</summary>
+    readonly DispatcherTimer _commitTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    ProjectItem? _copiedPicture, _copiedSound;
     Project _project;
 
     readonly ListBox _bin = new() { SelectionMode = SelectionMode.Extended, BorderThickness = new Thickness(0), Background = Brushes.Transparent };
@@ -38,7 +42,7 @@ public sealed class StudioView : UserControl, IDisposable
     /// <summary>Share of the height for the preview; the rest is for the tracks. Kept while Clipt is open.</summary>
     static double _previewShare = 0.45;
     readonly Button _play, _undoBtn, _redoBtn, _split, _delete, _copy, _paste, _new;
-    readonly TextBlock _time = new() { FontFamily = Brand.Mono, FontSize = 13, Width = 150, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 4, 4) };
+    readonly TextBlock _time = new() { FontFamily = Brand.Mono, FontSize = 13, Width = 134, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 4, 4) };
     readonly Button _export = new() { Content = T("Export", "Exporteer"), Width = 110 };
     readonly Button _exportSmall = new() { Style = Brand.Style("AccentButton"), MinWidth = 130, Margin = new Thickness(8, 0, 0, 0) };
     readonly Button _cancel = new() { Content = T("Cancel", "Annuleren"), Padding = new Thickness(10, 4, 10, 4), Visibility = Visibility.Hidden };
@@ -124,7 +128,7 @@ public sealed class StudioView : UserControl, IDisposable
         var binPanel = new DockPanel();
         DockPanel.SetDock(searchBox, Dock.Top);
         binPanel.Children.Add(searchBox); binPanel.Children.Add(list);
-        var binBox = new Border { Child = binPanel, Width = 270, Background = Brand.Brush("Panel"), CornerRadius = new CornerRadius(12), Padding = new Thickness(10), Margin = new Thickness(0, 0, 12, 0) };
+        var binBox = new Border { Child = binPanel, Width = 236, Background = Brand.Brush("Panel"), CornerRadius = new CornerRadius(12), Padding = new Thickness(10), Margin = new Thickness(0, 0, 12, 0) };
         _bin.PreviewMouseLeftButtonDown += (_, e) => { _binActive = true; _binDown = e.GetPosition(_bin); _binPressed = ClipAt(e.OriginalSource); };
         _bin.PreviewMouseMove += BinDrag;
         _bin.SelectionChanged += (_, _) => UpdateButtons();
@@ -138,18 +142,20 @@ public sealed class StudioView : UserControl, IDisposable
         // Tools
         _play = Tool("▶", T("Play / pause [Space]", "Afspelen / pauze [Spatie]")); _play.Width = 46;
         _split = Tool(T("Cut [S]", "Knip [S]"), T("Cut at the playhead (the selected pieces, or everything)", "Knip op de afspeelkop (de geselecteerde stukken, of alles)"));
-        _delete = Tool(T("Delete [Del]", "Verwijder [Del]"), T("Delete the selected pieces", "Verwijder de geselecteerde stukken"));
+        _delete = Tool(T("Delete [Del]", "Weg [Del]"), T("Delete the selected pieces", "Verwijder de geselecteerde stukken"));
         _split.Style = _delete.Style = Brand.Style("FlareButton");
         _copy = Tool(T("Copy", "Kopieer"), "Ctrl+C");
         _paste = Tool(T("Paste", "Plak"), T("Paste at the playhead [Ctrl+V]", "Plak op de afspeelkop [Ctrl+V]"));
         _undoBtn = Glyph("\uE7A7", T("Undo [Ctrl+Z]", "Ongedaan maken [Ctrl+Z]"));
         _redoBtn = Glyph("\uE7A6", T("Redo [Ctrl+Y]", "Opnieuw [Ctrl+Y]"));
-        _new = Tool(T("Clear", "Leegmaken"), T("Start over with an empty timeline (you can undo this)", "Begin opnieuw met een lege tijdlijn (kan ongedaan gemaakt worden)"));
-        var addVideo = Tool(T("+ Video track", "+ Videospoor"), T("Add a video track. The highest track with a picture is shown.", "Videospoor toevoegen. Het hoogste spoor met beeld is te zien."));
-        var addAudio = Tool(T("+ Audio track", "+ Audiospoor"), T("Add an audio track. All audio tracks are mixed.", "Audiospoor toevoegen. Alle audiosporen klinken samen."));
+        _new = Tool(T("Clear", "Wissen"), T("Start over with an empty timeline (you can undo this)", "Begin opnieuw met een lege tijdlijn (kan ongedaan gemaakt worden)"));
+        var addVideo = Tool(T("+ Video", "+ Video"), T("Add a video track. The highest track with a picture is shown.", "Videospoor toevoegen. Het hoogste spoor met beeld is te zien."));
+        var addAudio = Tool(T("+ Audio", "+ Audio"), T("Add an audio track. All audio tracks are mixed.", "Audiospoor toevoegen. Alle audiosporen klinken samen."));
+        var addMusic = Tool(T("♪ Music…", "♪ Muziek…"), T("Add music or another sound file from your PC", "Muziek of een ander geluidsbestand van je pc toevoegen"));
+        addMusic.Click += (_, _) => _ = AddMusicAsync();
         var zoomOut = Glyph("\uE71F", T("Zoom out [Ctrl+wheel]", "Uitzoomen [Ctrl+wiel]"));
         var zoomIn = Glyph("\uE8A3", T("Zoom in [Ctrl+wheel]", "Inzoomen [Ctrl+wiel]"));
-        var fit = Tool(T("Fit", "Passend"), T("Show the whole timeline", "Hele tijdlijn in beeld"));
+        var fit = Glyph("\uE9A6", T("Show the whole timeline", "Hele tijdlijn in beeld"));
         _play.Click += (_, _) => TogglePlay();
         _split.Click += (_, _) => Split();
         _delete.Click += (_, _) => DeleteSelected();
@@ -164,7 +170,7 @@ public sealed class StudioView : UserControl, IDisposable
         zoomIn.Click += (_, _) => _timeline.Zoom(1.4);
         fit.Click += (_, _) => _timeline.ZoomToFit();
         var tools = new WrapPanel { Margin = new Thickness(0, 10, 0, 2) };
-        foreach (var c in new UIElement[] { _play, _time, Gap(), _split, _delete, _copy, _paste, Gap(), _undoBtn, _redoBtn, Gap(), addVideo, addAudio, Gap(), zoomOut, zoomIn, fit, _new }) tools.Children.Add(c);
+        foreach (var c in new UIElement[] { _play, _time, Gap(), _split, _delete, _copy, _paste, Gap(), _undoBtn, _redoBtn, Gap(), addVideo, addAudio, addMusic, Gap(), zoomOut, zoomIn, fit, _new }) tools.Children.Add(c);
 
         // Timeline with the track headers on its left
         _timeline.Project = _project;
@@ -188,7 +194,8 @@ public sealed class StudioView : UserControl, IDisposable
 
         var top = new DockPanel();
         DockPanel.SetDock(binBox, Dock.Left);
-        top.Children.Add(binBox); top.Children.Add(preview);
+        DockPanel.SetDock(_effects, Dock.Right);
+        top.Children.Add(binBox); top.Children.Add(_effects); top.Children.Add(preview);
         var grid = new Grid { Margin = new Thickness(24, 18, 24, 16) };
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(_previewShare, GridUnitType.Star), MinHeight = 120 });
@@ -210,7 +217,17 @@ public sealed class StudioView : UserControl, IDisposable
         timelineBox.PreviewMouseDown += (_, _) => { _binActive = false; Focus(); };
         _timeline.SeekRequested += t => { _player.Seek(t); UpdateTime(); };
         _timeline.SelectionChanged += UpdateButtons;
-        _timeline.Changed += done => { _dirty = true; if (done) Commit(); };
+        _timeline.Changed += done => { _dirty = true; if (done) Commit(); else _effects.Refresh(); };
+        _effects.PreviewMouseDown += (_, _) => _binActive = false;
+        _effects.Changed += () => { _dirty = true; _timeline.Invalidate(); _commitTimer.Stop(); _commitTimer.Start(); };
+        _effects.SpeedPicked += speed => { Flush(); Edit(() => _project.SetSpeed(_timeline.Selection, speed)); };
+        _effects.CrossPicked += s =>
+        {
+            if (_project.SetCross(_timeline.Selection, s)) { _dirty = true; _timeline.Invalidate(); _commitTimer.Stop(); _commitTimer.Start(); }
+            Dispatcher.BeginInvoke(_effects.Refresh, DispatcherPriority.Input); // shows what is possible; not inside the slider's own change
+        };
+        _effects.ResetClicked += ResetEffects;
+        _commitTimer.Tick += (_, _) => Commit();
         _timeline.ClipsDropped += (paths, track, t) => _ = AddClipsAsync(paths, track, t);
         _timeline.MenuRequested += TimelineMenu;
         _timeline.ViewChanged += SyncScroll;
@@ -234,7 +251,7 @@ public sealed class StudioView : UserControl, IDisposable
         Content = new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 14 },
         ToolTip = tip, Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 0, 4, 4),
     };
-    static FrameworkElement Gap() => new Border { Width = 10 };
+    static FrameworkElement Gap() => new Border { Width = 6 };
     static StackPanel Row(params UIElement[] items)
     {
         var p = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -338,8 +355,12 @@ public sealed class StudioView : UserControl, IDisposable
     /// <summary>Runs a change (true = something changed) and makes it one undo step.</summary>
     void Edit(Func<bool> change) { if (change()) { _dirty = true; Commit(); } }
 
+    /// <summary>Makes a change that is still waiting for its undo step final.</summary>
+    void Flush() { if (_commitTimer.IsEnabled) Commit(); }
+
     void Commit()
     {
+        _commitTimer.Stop();
         _timeline.Selection.IntersectWith(_project.Items.Select(i => i.Id));
         string now = _project.ToJson();
         if (now != _committed)
@@ -359,6 +380,7 @@ public sealed class StudioView : UserControl, IDisposable
 
     void Swap(Stack<string> from, Stack<string> to)
     {
+        Flush();
         if (from.Count == 0) return;
         to.Push(_committed);
         _committed = from.Pop();
@@ -383,6 +405,48 @@ public sealed class StudioView : UserControl, IDisposable
         Edit(() => { _project.AddTrack(audio); return true; });
         _timeline.SetView(_timeline.PixelsPerSecond, _timeline.OffsetX, audio ? _timeline.MaxOffsetY : 0);
     }
+
+    async Task AddMusicAsync()
+    {
+        var dlg = new OpenFileDialog
+        {
+            Title = T("Add music", "Muziek toevoegen"),
+            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic),
+            Filter = T("Sound", "Geluid") + "|*.mp3;*.wav;*.m4a;*.aac;*.flac;*.ogg;*.opus;*.wma|" + T("All files", "Alle bestanden") + "|*.*",
+        };
+        if (dlg.ShowDialog(Window.GetWindow(this)) == true) await AddMusicAsync(dlg.FileName);
+    }
+
+    async Task AddMusicAsync(string path)
+    {
+        ClipInfo info;
+        try { info = await Task.Run(() => ClipInfo.Probe(path)); }
+        catch (Exception e) { Log.Warn($"add music: {e.Message}"); Status(T("Cannot open this file.", "Kan dit bestand niet openen."), error: true); return; }
+        if (_disposed) return;
+        if (info.Audio.Count == 0 || info.Duration <= 0) { Status(T("There is no sound in this file.", "Er zit geen geluid in dit bestand."), error: true); return; }
+        bool first = _project.Empty;
+        Edit(() => { _timeline.Selection.Clear(); _timeline.Selection.UnionWith(_project.AddMusic(info)); return true; });
+        if (first) _timeline.ZoomToFit();
+        _timeline.SetView(_timeline.PixelsPerSecond, _timeline.OffsetX, _timeline.MaxOffsetY);
+    }
+
+    List<(ProjectItem Item, bool Sound)> SelectedItems() =>
+        _project.Tracks.SelectMany(t => t.Items.Select(i => (i, t.Audio))).Where(x => _timeline.Selection.Contains(x.i.Id)).OrderBy(x => x.i.Start).ToList();
+
+    void ResetEffects() => Edit(() => { _project.SetCross(_timeline.Selection, 0); foreach (var (i, _) in SelectedItems()) i.CopyEffects(new ProjectItem()); return true; });
+
+    void CopyEffects()
+    {
+        var sel = SelectedItems();
+        _copiedPicture = sel.FirstOrDefault(s => !s.Sound).Item?.Clone();
+        _copiedSound = sel.FirstOrDefault(s => s.Sound).Item?.Clone();
+    }
+
+    void PasteEffects() => Edit(() =>
+    {
+        foreach (var (i, sound) in SelectedItems()) if ((sound ? _copiedSound : _copiedPicture) is { } from) i.CopyEffects(from);
+        return true;
+    });
 
     void Split() => Edit(() => _project.Split(_timeline.Position, _timeline.Selection) > 0);
 
@@ -430,10 +494,15 @@ public sealed class StudioView : UserControl, IDisposable
             menu.Items.Add(Item(T("Cut here", "Knip hier"), () => Edit(() => _project.Split(t, _timeline.Selection) > 0)));
             menu.Items.Add(Item(T("Copy", "Kopieer"), Copy, "Ctrl+C"));
             menu.Items.Add(Item(T("Delete", "Verwijder"), DeleteSelected, "Del"));
+            bool crossed = SelectedItems().Any(s => s.Item.Cross > 0);
+            menu.Items.Add(Item(crossed ? T("Remove crossfade", "Overvloeien weghalen") : T("Crossfade from the previous piece", "Laat het vorige stuk overvloeien"), () => Edit(() => _project.SetCross(_timeline.Selection, crossed ? 0 : 1))));
+            menu.Items.Add(Item(T("Copy effects", "Effecten kopiëren"), CopyEffects));
+            menu.Items.Add(Item(T("Paste effects", "Effecten plakken"), PasteEffects, enabled: _copiedPicture != null || _copiedSound != null));
             if (_project.Items.Any(i => i.Link != 0 && _timeline.Selection.Contains(i.Id)))
                 menu.Items.Add(Item(T("Unlink video and audio", "Video en audio loskoppelen"), () => Edit(() => { _project.Unlink(_timeline.Selection); _timeline.Selection.Clear(); _timeline.Selection.Add(item.Id); return true; })));
         }
         menu.Items.Add(Item(T("Paste here", "Plak hier"), () => { SetHead(t); _timeline.Position = t; _ = PasteAsync(); }, enabled: _clipboard.Count > 0 || _clipboardClips.Length > 0));
+        menu.Items.Add(Item(T("Close all gaps", "Alle gaten sluiten"), () => Edit(_project.CloseGaps), enabled: !_project.Empty));
         menu.PlacementTarget = _timeline;
         menu.IsOpen = true;
     }
@@ -511,6 +580,7 @@ public sealed class StudioView : UserControl, IDisposable
         _redoBtn.IsEnabled = _redo.Count > 0;
         _export.IsEnabled = _exportSmall.IsEnabled = any && !Busy;
         _cancel.Visibility = Busy ? Visibility.Visible : Visibility.Hidden;
+        _effects.Show(SelectedItems());
     }
 
     void OnKey(object sender, KeyEventArgs e)
@@ -684,10 +754,74 @@ public sealed class StudioView : UserControl, IDisposable
         return string.Join("\n  ", log);
     }
 
+    /// <summary>Dev check, silent: effects through the panel and the timeline, music, undo, and how smoothly it plays.</summary>
+    internal async Task SmokeEffectsAsync(string music, int tab)
+    {
+        _player.Silent = true;
+        void Say(string t) => Log.Info("smoke effects: " + t);
+        string Dump() => string.Join(" ", _project.Tracks.Select(t => $"{_project.NameOf(t)}[{string.Join(" ", t.Items.Select(i => $"{i.Start:0.0}-{i.End:0.0}{(i.Speed != 1 ? $"x{i.Speed}" : "")}{(i.FadeIn + i.FadeOut > 0 ? $"f{i.FadeIn:0.0}/{i.FadeOut:0.0}" : "")}"))}]"));
+        await AddClipsAsync(_clips.Select(c => c.Path).Take(3).ToArray(), null, null);
+        await AddMusicAsync(music);
+        while (_pool.Loading > 0) await Task.Delay(50);
+        Say("clips + music " + Dump());
+        ProjectItem V(int n) => _project.Kind(false)[0].Items[n];
+        void Pick(int n) { _timeline.Selection.Clear(); _timeline.Selection.UnionWith(_project.WithLinks(new[] { V(n).Id })); UpdateButtons(); _timeline.Invalidate(); }
+
+        Pick(1); _project.SetSpeed(_timeline.Selection, 0.5); _dirty = true; Commit(); Say("2nd at half speed " + Dump());
+        Undo(); Say("undo " + Dump()); Redo();
+        Pick(1); _project.SetSpeed(_timeline.Selection, 2); _dirty = true; Commit(); Say("2nd at double speed " + Dump());
+
+        // Drag the fade dots of the 1st clip.
+        Pick(0); _timeline.ZoomToFit(); await Task.Delay(100);
+        double y = _timeline.Rows().First(r => _project.NameOf(r.Track) == "V1").Y + 8, x0 = _timeline.X(V(0).Start) + 14, x1 = _timeline.X(V(0).End) - 14;
+        foreach (var (x, by) in new[] { (x0, 1.0), (x1, -0.5) })
+        {
+            _timeline.Down(new Point(x, y), ModifierKeys.None);
+            for (int k = 1; k <= 5; k++) { _timeline.Move(new Point(x + by * k / 5 * _timeline.PixelsPerSecond, y)); await Task.Delay(16); }
+            _timeline.Up();
+        }
+        Say("fades dragged " + Dump());
+
+        // Values through the panel's own path: set, wait for the undo step, undo, redo.
+        int steps = _undo.Count;
+        _effects.SmokeSet(i => { i.Look = "vivid"; i.Zoom = 1.6; i.Text = T("Clip of the week", "Clip van de week"); i.Vignette = true; });
+        await Task.Delay(700);
+        Say($"panel: {_undo.Count - steps} undo step, look={V(0).Look}");
+        CopyEffects(); Pick(2); PasteEffects(); Say($"pasted on 3rd: look={V(2).Look} zoom={V(2).Zoom} text={V(2).Text}");
+        Undo(); Say($"undo: look='{V(2).Look}'"); Redo();
+        _project.Remove(_project.WithLinks(new[] { V(1).Id })); _dirty = true; Commit(); Say("gap " + Dump());
+        Edit(_project.CloseGaps); Say("closed (music stays) " + Dump());
+        foreach (double speed in new[] { 1.0, 4 })
+        {
+            Pick(0); _project.SetSpeed(_timeline.Selection, speed); _dirty = true; Commit();
+            SetHead(0); await Task.Delay(400);
+            _player.Pictures = 0; _player.SlowestPicture = 0;
+            double length = Math.Min(2, V(0).Length);
+            TogglePlay(); await Task.Delay((int)(length * 1000)); double at = _player.Position; PausePlayer();
+            Say($"played {at:0.00} s at {speed}x: {_player.Pictures / Math.Max(0.1, at):0} pictures/s, slowest {_player.SlowestPicture:0.0} ms");
+        }
+        Undo();
+        // Crossfade: on, longer than possible, off again, on; then play over it.
+        V(0).FadeOut = V(1).FadeIn = 0; // a crossfade takes the place of these
+        string before = Dump();
+        Pick(1); foreach (double s in new[] { 1, 3.0, 0 }) { _project.SetCross(_timeline.Selection, s); Say($"crossfade {s} s → {V(1).Cross:0.0}: {Dump()}"); }
+        Say("back to where it was: " + (before == Dump()));
+        Edit(() => _project.SetCross(_timeline.Selection, 1));
+        SetHead(V(1).Start - 0.6); await Task.Delay(500);
+        _player.Pictures = 0; _player.SlowestPicture = 0;
+        double p0 = _timeline.Position; TogglePlay(); await Task.Delay(2000); double p1 = _player.Position; PausePlayer();
+        Say($"played over the crossfade {p0:0.0}-{p1:0.0}: {_player.Pictures / (p1 - p0):0} pictures/s, slowest {_player.SlowestPicture:0.0} ms");
+        if (tab == 0) { SetHead(V(1).Start + 0.5); _effects.Open(0); _timeline.ZoomToFit(); await Task.Delay(600); return; }
+        Pick(0); _effects.Open(tab); SetHead(1.2);
+        _timeline.ZoomToFit(); _timeline.SetView(_timeline.PixelsPerSecond, 0, 0);
+        await Task.Delay(600);
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
+        Flush();
         _exportCts?.Cancel();
         _watcher?.Dispose();
         _rescan.Stop();

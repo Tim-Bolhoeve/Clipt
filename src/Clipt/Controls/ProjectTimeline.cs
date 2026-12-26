@@ -52,7 +52,7 @@ public sealed class ProjectTimeline : FrameworkElement
     /// <summary>Dev check: longest time (ms) one drag step + redraw took.</summary>
     internal double WorstFrame;
 
-    enum Drag { None, Scrub, Press, Move, TrimIn, TrimOut }
+    enum Drag { None, Scrub, Press, Move, TrimIn, TrimOut, FadeIn, FadeOut }
     Drag _drag;
     Point _down, _mouse;
     bool _moved;
@@ -167,6 +167,14 @@ public sealed class ProjectTimeline : FrameworkElement
                 double x0 = X(i.Start), x1 = X(i.End);
                 if (x1 < 0 || x0 > w) continue;
                 DrawItem(dc, i, track.Audio, new Rect(x0, y, Math.Max(2, x1 - x0), h));
+                if (Project.CrossOf(track.Items, i) is { } cross)
+                {
+                    // Crossfade: a lit block with a cross in it.
+                    var r = new Rect(x0, y + 1, Math.Max(2, cross.Seconds * PixelsPerSecond), h - 2);
+                    dc.DrawRectangle(CrossFill, null, r);
+                    dc.DrawLine(FadeLine, r.TopLeft, r.BottomRight);
+                    dc.DrawLine(FadeLine, r.BottomLeft, r.TopRight);
+                }
             }
             if (track.Off) dc.DrawRectangle(OffShade, null, new Rect(0, y, w, h));
         }
@@ -212,6 +220,8 @@ public sealed class ProjectTimeline : FrameworkElement
             dc.DrawImage(p, new Rect(full.X, full.Y, pw, full.Height));
             textX = Math.Max(textX, full.X + pw + 7);
         }
+        DrawFades(dc, i, full, r);
+        if (audio && FadeHandles(i, full.Y) is { } h && h.In.X < textX + 14) textX = h.In.X + 10; // the name beside the dot
         double room = r.Right - textX - 5;
         if (room > 24)
         {
@@ -219,16 +229,50 @@ public sealed class ProjectTimeline : FrameworkElement
             var ft = Text(missing ? T("Missing: ", "Ontbreekt: ") + name : name, Label, 11, TextBrush, room);
             if (audio) dc.DrawRoundedRectangle(LabelBack, null, new Rect(textX - 3, full.Y + 3, ft.Width + 6, ft.Height + 1), 3, 3);
             dc.DrawText(ft, new Point(textX, full.Y + 3));
-            if (!audio) dc.DrawText(Text(Timeline.Format(i.Length), Mono, 10, DimBrush, room), new Point(textX, full.Y + 20));
+            if (!audio) dc.DrawText(Text(Timeline.Format(i.Length) + (i.Speed != 1 ? $" · {i.Speed:0.##}×" : "") + (i.HasPictureFx ? " · fx" : ""), Mono, 10, DimBrush, room), new Point(textX, full.Y + 20));
         }
         dc.Pop();
         dc.DrawGeometry(null, Selection.Contains(i.Id) ? Selected : Edge, shape);
+        if (FadeHandles(i, full.Y) is { } dots) { dc.DrawEllipse(TextBrush, HandleEdge, dots.In, 4, 4); dc.DrawEllipse(TextBrush, HandleEdge, dots.Out, 4, 4); }
+    }
+
+    static readonly Brush FadeShade = Brand.Frozen("Ink950", 0.65), CrossFill = Brand.Frozen("AccentStroke", 0.35);
+    static readonly Pen FadeLine = Brand.Pen("Mist", 1, 0.8), HandleEdge = Brand.Pen("Ink950", 1);
+
+    void DrawFades(DrawingContext dc, ProjectItem i, Rect full, Rect r)
+    {
+        var (a, b) = i.Fades;
+        void Wedge(double edge, double inner)
+        {
+            var geo = new StreamGeometry();
+            using (var g = geo.Open())
+            {
+                g.BeginFigure(new Point(edge, r.Top), true, true);
+                g.LineTo(new Point(inner, r.Top), false, false);
+                g.LineTo(new Point(edge, r.Bottom), true, false);
+            }
+            geo.Freeze();
+            dc.DrawGeometry(FadeShade, FadeLine, geo);
+        }
+        if (a > 0) Wedge(full.X, full.X + a * PixelsPerSecond);
+        if (b > 0) Wedge(full.Right, full.Right - b * PixelsPerSecond);
+    }
+
+    /// <summary>The two dots of a selected piece with which its fades are dragged; null when there is no room.</summary>
+    (Point In, Point Out)? FadeHandles(ProjectItem i, double y)
+    {
+        double x0 = X(i.Start), x1 = X(i.End);
+        if (!Selection.Contains(i.Id) || x1 - x0 < 60) return null;
+        var (a, b) = i.Fades;
+        // Without a fade: next to the edge, so the edge itself can still be trimmed.
+        double left = Math.Min(Math.Max(x0 + a * PixelsPerSecond, x0 + 14), x1 - 14), right = Math.Max(Math.Min(x1 - b * PixelsPerSecond, x1 - 14), x0 + 14);
+        return (new Point(left, y + 8), new Point(right, y + 8));
     }
 
     /// <summary>Waveform of the part in view: one bar per 2 px, on fixed places in the item so it doesn't shimmer while moving.</summary>
     void DrawWave(DrawingContext dc, ProjectItem i, float[] peaks, Rect full, double x0, double x1)
     {
-        double mid = full.Y + full.Height / 2, amp = full.Height / 2 - 4, secs = 2 / PixelsPerSecond;
+        double mid = full.Y + full.Height / 2, amp = full.Height / 2 - 4, secs = 2 / PixelsPerSecond * i.Speed;
         var geo = new StreamGeometry();
         using (var g = geo.Open())
             for (long c = (long)((x0 - full.X) / 2); full.X + c * 2 < x1; c++)
@@ -238,7 +282,7 @@ public sealed class ProjectTimeline : FrameworkElement
                 // Zoomed far out a bar covers many peaks: a sample of them is enough.
                 float max = 0;
                 for (int k = Math.Max(0, a), s = Math.Max(1, (b - a) / 16); k < b && k < peaks.Length; k += s) max = Math.Max(max, peaks[k]);
-                double x = full.X + c * 2 + 0.5, v = Math.Max(0.5, max * amp);
+                double x = full.X + c * 2 + 0.5, v = Math.Clamp(max * i.Volume * i.FadeAt((t - i.In) / i.Speed) * amp, 0.5, amp);
                 g.BeginFigure(new Point(x, mid - v), false, false);
                 g.LineTo(new Point(x, mid + v), true, false);
             }
@@ -276,6 +320,11 @@ public sealed class ProjectTimeline : FrameworkElement
             var i = track.Items.FirstOrDefault(i => p.X >= X(i.Start) && p.X <= X(i.End))
                     ?? track.Items.FirstOrDefault(i => p.X >= X(i.Start) - 3 && p.X <= X(i.End) + 3);
             if (i == null) break;
+            if (FadeHandles(i, y) is var (a, b))
+            {
+                if ((p - b).Length < 7) return (i, Drag.FadeOut);
+                if ((p - a).Length < 7) return (i, Drag.FadeIn);
+            }
             double grab = Math.Min(Grab, i.Length * PixelsPerSecond / 4);
             return (i, p.X <= X(i.Start) + grab ? Drag.TrimIn : p.X >= X(i.End) - grab ? Drag.TrimOut : Drag.Press);
         }
@@ -307,7 +356,7 @@ public sealed class ProjectTimeline : FrameworkElement
             if (Selection.Contains(_hit.Id)) { Selection.ExceptWith(ids); _drag = Drag.None; }
             else Selection.UnionWith(ids);
         }
-        else if (!Selection.Contains(_hit.Id) || mods.HasFlag(ModifierKeys.Alt) || _drag != Drag.Press) { Selection.Clear(); Selection.UnionWith(ids); }
+        else if (!Selection.Contains(_hit.Id) || mods.HasFlag(ModifierKeys.Alt) || _drag is Drag.TrimIn or Drag.TrimOut) { Selection.Clear(); Selection.UnionWith(ids); }
         SelectionChanged?.Invoke();
         _before.Clear();
         foreach (var t in Project.Tracks) foreach (var i in t.Items) _before[i.Id] = (i.Clone(), Project.NumberOf(t));
@@ -317,7 +366,7 @@ public sealed class ProjectTimeline : FrameworkElement
     protected override void OnMouseMove(MouseEventArgs e)
     {
         var p = e.GetPosition(this);
-        if (_drag == Drag.None) { Cursor = HitAt(p).Part is Drag.TrimIn or Drag.TrimOut ? Cursors.SizeWE : Cursors.Arrow; return; }
+        if (_drag == Drag.None) { Cursor = HitAt(p).Part switch { Drag.TrimIn or Drag.TrimOut => Cursors.SizeWE, Drag.FadeIn or Drag.FadeOut => Cursors.Hand, _ => Cursors.Arrow }; return; }
         Move(p);
     }
 
@@ -331,7 +380,8 @@ public sealed class ProjectTimeline : FrameworkElement
         var was = _drag;
         _drag = Drag.None;
         _snapLine = null;
-        if (was is Drag.Move or Drag.TrimIn or Drag.TrimOut)
+        if (was is Drag.FadeIn or Drag.FadeOut) Changed?.Invoke(true);
+        else if (was is Drag.Move or Drag.TrimIn or Drag.TrimOut)
         {
             bool changed = Project.Items.Any(i => _before.TryGetValue(i.Id, out var b) && (b.Copy.Start != i.Start || b.Copy.In != i.In || b.Copy.Out != i.Out || b.Track != Project.NumberOf(Project.TrackOf(i))));
             if (changed)
@@ -375,6 +425,14 @@ public sealed class ProjectTimeline : FrameworkElement
                 _drag = Drag.Move;
                 goto case Drag.Move;
             case Drag.Move: MoveItems(dx / PixelsPerSecond); break;
+            case Drag.FadeIn or Drag.FadeOut:
+                var (old0, _) = _before[_hit!.Id];
+                double d = dx / PixelsPerSecond;
+                if (_drag == Drag.FadeIn) _hit.FadeIn = Math.Round(Math.Clamp(old0.Fades.In + d, 0, _hit.Length - _hit.Fades.Out), 1);
+                else _hit.FadeOut = Math.Round(Math.Clamp(old0.Fades.Out - d, 0, _hit.Length - _hit.Fades.In), 1);
+                Changed?.Invoke(false);
+                Invalidate();
+                break;
             case Drag.TrimIn or Drag.TrimOut: TrimItems(dx / PixelsPerSecond, _drag == Drag.TrimIn); break;
         }
     }
@@ -412,15 +470,15 @@ public sealed class ProjectTimeline : FrameworkElement
         var (hit, _) = _before[_hit!.Id];
         double edge = start ? hit.Start : hit.End;
         var ids = _before.Where(b => Selection.Contains(b.Key) && Math.Abs((start ? b.Value.Copy.Start : b.Value.Copy.End) - edge) < 0.02).ToDictionary(b => b.Key, b => b.Value.Copy);
-        double lo = start ? ids.Values.Max(b => Math.Max(-b.In, -b.Start)) : ids.Values.Max(b => Project.MinLength - b.Length);
-        double hi = start ? ids.Values.Min(b => b.Length - Project.MinLength) : ids.Values.Min(b => b.SourceLength - b.Out);
+        double lo = start ? ids.Values.Max(b => Math.Max(-b.In / b.Speed, -b.Start)) : ids.Values.Max(b => Project.MinLength - b.Length);
+        double hi = start ? ids.Values.Min(b => b.Length - Project.MinLength) : ids.Values.Min(b => (b.SourceLength - b.Out) / b.Speed);
         if (hi < lo) return;
         dt = Math.Clamp(Snap(Math.Clamp(dt, lo, hi), new[] { edge }, lo, hi), lo, hi);
         foreach (var i in Project.Items)
         {
             if (!ids.TryGetValue(i.Id, out var b)) continue;
-            if (start) { i.Start = b.Start + dt; i.In = b.In + dt; }
-            else i.Out = b.Out + dt;
+            if (start) { i.Start = b.Start + dt; i.In = b.In + dt * b.Speed; }
+            else i.Out = b.Out + dt * b.Speed;
         }
         Changed?.Invoke(false);
         Invalidate();

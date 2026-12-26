@@ -32,6 +32,7 @@ public partial class App : Application
         SetCurrentProcessExplicitAppUserModelID("Clipt.App");
         if (e.Args is ["--test-update", var outFile]) { TestUpdate(outFile); return; }
         if (e.Args is ["--test-export", var clip, var outDir]) { TestExport(clip, outDir); return; }
+        if (e.Args is ["--test-effects", var fxOut, var fxClip, .. var fxMusic]) { TestEffects(fxOut, fxClip, fxMusic.FirstOrDefault()); return; }
         if (e.Args is ["--test-project", var projectOut, .. var projectClips]) { TestProject(projectOut, projectClips); return; }
         if (e.Args is ["--test-cleanup", var dir]) { TestCleanup(dir); return; }
         // Dev renders (--smoke) never talk to a Clipt window that is already open: own mutex name, no hand-over.
@@ -140,6 +141,131 @@ public partial class App : Application
         Shutdown();
     }
 
+    /// <summary>Dev check without a window: every effect exported, and compared with what the preview makes of it (picture and sound).</summary>
+    void TestEffects(string outDir, string clip, string? music)
+    {
+        Directory.CreateDirectory(outDir);
+        Log.Init(outDir, "test-effects.log");
+        try
+        {
+            Ffmpeg.Init();
+            var infos = new[] { clip, music }.OfType<string>().ToDictionary(p => p, Media.ClipInfo.Probe);
+            var info = infos[clip];
+            var pool = new Media.MediaPool();
+            pool.Get(clip);
+            if (music != null) pool.Get(music);
+            var wait = new System.Windows.Threading.DispatcherFrame();
+            pool.Loaded += () => { if (pool.Loading == 0) wait.Continue = false; };
+            System.Windows.Threading.Dispatcher.PushFrame(wait);
+
+            var cases = new (string Name, Action<Media.ProjectItem> Set)[]
+            {
+                ("none", _ => { }), ("vivid", i => i.Look = "vivid"), ("bw", i => i.Look = "bw"), ("retro", i => i.Look = "retro"),
+                ("sliders", i => { i.Brightness = 30; i.Contrast = -40; i.Saturation = 60; }),
+                ("zoom", i => { i.Zoom = 2; i.PanX = -60; i.PanY = 40; }), ("mirror", i => i.Mirror = true),
+                ("overlay", i => { i.Vignette = true; i.Bars = true; i.Text = "It's 100% \\ [a]: clip;\nTwo"; i.TextColor = 1; i.TextPlace = "middle"; }),
+                ("fade", i => { i.FadeIn = 2; i.FadeOut = 1; }), ("white", i => { i.FadeIn = 2; i.FadeWhite = true; }),
+                ("slow", i => i.Speed = 0.5), ("fast", i => i.Speed = 2),
+                ("all", i => { i.Speed = 0.5; i.Look = "film"; i.Zoom = 1.5; i.Text = "All"; i.FadeIn = 2; i.Mirror = true; i.Vignette = true; }),
+            };
+            var player = new Media.ProjectPlayer();
+            var exports = new List<(string Name, Media.Project P, string File, Task Done)>();
+            var gate = new SemaphoreSlim(3);
+            foreach (var (name, set) in cases)
+            {
+                var p = Media.Project.New();
+                p.AddClip(info, 0);
+                foreach (var i in p.Items) { i.In = 0.5; i.Out = 3.5; set(i); i.Volume = 0.8; }
+                if (name == "all" && music != null) p.AddMusic(infos[music]);
+                string file = Path.Combine(outDir, name + ".mp4");
+                exports.Add((name, p, file, Task.Run(async () =>
+                {
+                    await gate.WaitAsync();
+                    try { await Media.ProjectExporter.ExportAsync(p, infos, file, new Progress<double>(), default); } finally { gate.Release(); }
+                })));
+            }
+            foreach (var (name, p, file, done) in exports)
+            {
+                try { done.Wait(); } catch (Exception ex) { Log.Error($"{name}: export", ex); continue; }
+                var item = p.Items.First();
+                const int W = Media.ProjectPlayer.Width, H = Media.ProjectPlayer.Height;
+                double t = 1; // 1 s into the piece
+                using var srcDec = new Media.VideoDecoder(clip, W, H);
+                using var outDec = new Media.VideoDecoder(file, W, H);
+                byte[] src = new byte[srcDec.Width * srcDec.Height * 4], got = new byte[outDec.Width * outDec.Height * 4], want = new byte[W * H * 4];
+                srcDec.DecodeAt(item.In + t * item.Speed, src, 1 / 60.0);
+                outDec.DecodeAt(t, got, 1 / 60.0);
+                byte[]? overlay = null;
+                if (Media.Effects.OverlayKey(item, W, H).Length > 0) { overlay = new byte[W * H * 4]; Media.Effects.Overlay(item, W, H).CopyPixels(overlay, W * 4, 0); }
+                var fx = new Media.Effects.Prepared(Media.Effects.Colors(item), overlay);
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                for (int k = 0; k < 20; k++) Media.Effects.Compose(src, srcDec.Width, srcDec.Height, want, W, H, W, H, item, fx, item.FadeAt(t));
+                double ms = sw.Elapsed.TotalMilliseconds / 20;
+                double[] diff = new double[3], mean = new double[3];
+                for (int k = 0; k < want.Length; k++) if (k % 4 < 3) { diff[k % 4] += Math.Abs(want[k] - got[k]); mean[k % 4] += got[k] - want[k]; }
+                string D(double[] v) => string.Join("/", v.Reverse().Select(x => (x / (W * H)).ToString("0.0")));
+
+                // Sound: the same samples as the preview's mixer.
+                player.Update(p, pool);
+                int n = (int)(p.Length * 48000);
+                var mix = new float[n * 2];
+                player.Mix(0, mix);
+                var made = Media.DecodedTrack.DecodeAll(Media.ClipInfo.Probe(file), Media.ClipInfo.Probe(file).Audio, default)[0].Samples;
+                double err = 0, power = 0;
+                for (int k = 4800; k < Math.Min(mix.Length, made.Length) - 9600; k++) { double a = mix[k], b = made[k] / 32768.0; err += (a - b) * (a - b); power += a * a; }
+                Log.Info($"{name,-8} length {p.Length:0.000}/{Media.ClipInfo.Probe(file).Duration:0.000}  diff rgb {D(diff)}  shift {D(mean)}  preview {ms:0.0} ms  sound error {10 * Math.Log10((err + 1e-9) / (power + 1e-9)):0} dB (level {10 * Math.Log10(power / mix.Length + 1e-12):0} dB)");
+                foreach (var (what, buf) in new[] { ("preview", want), ("export", got) })
+                {
+                    var enc = new System.Windows.Media.Imaging.JpegBitmapEncoder();
+                    enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(System.Windows.Media.Imaging.BitmapSource.Create(W, H, 96, 96, System.Windows.Media.PixelFormats.Bgr32, null, buf, W * 4)));
+                    using var f = File.Create(Path.Combine(outDir, $"{name}-{what}.jpg"));
+                    enc.Save(f);
+                }
+            }
+            // Crossfade: what the preview player itself shows and mixes, against the export, at a few moments.
+            {
+                var p = Media.Project.New();
+                p.AddClip(info, 0); p.AddClip(info, info.Duration);
+                foreach (var i in p.Items) if (i.Start == 0) { i.In = 0; i.Out = 2; } else { i.Start = 2; i.In = 1.2; i.Out = 3.7; i.Look = "warm"; }
+                p.SetCross(p.Items.Where(i => i.Start > 0).Select(i => i.Id).ToHashSet(), 1);
+                string file = Path.Combine(outDir, "cross.mp4");
+                Task.Run(() => Media.ProjectExporter.ExportAsync(p, infos, file, new Progress<double>(), default)).Wait();
+                const int W = Media.ProjectPlayer.Width, H = Media.ProjectPlayer.Height;
+                using var dec = new Media.VideoDecoder(file, W, H);
+                byte[] want = new byte[W * H * 4], got = new byte[dec.Width * dec.Height * 4];
+                player.Update(p, pool);
+                foreach (double t in new[] { 0.9, 1.25, 1.5, 1.75, 2.2 })
+                {
+                    player.Seek(t);
+                    var pump = new System.Windows.Threading.DispatcherFrame();
+                    var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+                    timer.Tick += (_, _) => { timer.Stop(); pump.Continue = false; };
+                    timer.Start();
+                    System.Windows.Threading.Dispatcher.PushFrame(pump);
+                    player.Bitmap.CopyPixels(want, W * 4, 0);
+                    dec.DecodeAt(t, got, 1 / 60.0);
+                    double diff = 0; for (int k = 0; k < want.Length; k++) if (k % 4 < 3) diff += Math.Abs(want[k] - got[k]);
+                    Log.Info($"cross at {t}: diff {diff / (W * H * 3):0.0}");
+                }
+                var mix = new float[(int)(p.Length * 48000) * 2];
+                player.Mix(0, mix);
+                var snd = Media.DecodedTrack.DecodeAll(Media.ClipInfo.Probe(file), Media.ClipInfo.Probe(file).Audio, default)[0].Samples;
+                double err = 0, power = 0;
+                for (int k = 4800; k < Math.Min(mix.Length, snd.Length) - 9600; k++) { err += Math.Pow(mix[k] - snd[k] / 32768.0, 2); power += mix[k] * mix[k]; }
+                Log.Info($"cross length {p.Length:0.000}/{Media.ClipInfo.Probe(file).Duration:0.000} sound error {10 * Math.Log10((err + 1e-9) / (power + 1e-9)):0} dB");
+            }
+            player.Dispose();
+            // Everything at once through the two passes of the small export.
+            var last = exports[^1].P;
+            string small = Path.Combine(outDir, "all-small.mp4");
+            var made2 = Task.Run(() => Media.ProjectExporter.ExportSmallAsync(last, infos, 2, small, new Progress<double>(), default)).Result;
+            Log.Info($"small (2 MB) {made2.Label}: {new FileInfo(small).Length:N0} bytes, length {last.Length:0.000}/{Media.ClipInfo.Probe(small).Duration:0.000}");
+            Log.Info($"temp files left: {Directory.GetFiles(Path.GetTempPath(), $"clipt_*_{Environment.ProcessId}_*").Length}");
+        }
+        catch (Exception ex) { Log.Error("test effects", ex); }
+        Shutdown();
+    }
+
     /// <summary>Dev check without a window: a project with a gap, an overlay on V2, an audio-only piece and many cuts, exported both ways.</summary>
     void TestProject(string outDir, string[] clips)
     {
@@ -200,10 +326,10 @@ public partial class App : Application
             var view = (win.Content as System.Windows.Controls.Grid)?.Children.OfType<System.Windows.Controls.ContentControl>().First().Content as Views.SettingsView;
             if (page == "settings-export") { (view?.Content as System.Windows.Controls.ScrollViewer)?.ScrollToVerticalOffset(600); await Task.Delay(300); }
         }
-        if (page == "studio" && win.ShowStudio(Path.GetDirectoryName(Path.GetDirectoryName(smokeClip))!, Path.ChangeExtension(png, ".project.json")) is { } studio)
+        if (page?.StartsWith("studio") == true && win.ShowStudio(Path.GetDirectoryName(Path.GetDirectoryName(smokeClip))!, Path.ChangeExtension(png, ".project.json")) is { } studio)
         {
             await Task.Delay(1500);
-            try { await studio.SmokeAsync(); } catch (Exception ex) { Log.Error("smoke studio", ex); }
+            try { if (page.StartsWith("studio-fx")) await studio.SmokeEffectsAsync(Path.Combine(Path.GetDirectoryName(png)!, "music.mp3"), page[^1] - '0'); else await studio.SmokeAsync(); } catch (Exception ex) { Log.Error("smoke studio", ex); }
         }
         if (page == "library") { win.ShowLibrary(); await Task.Delay(2500); }
         if (page == "roundtrip") { win.ShowLibrary(); await Task.Delay(1500); win.HandleArgs(new[] { "--settings-page" }); await Task.Delay(500); win.ShowLibrary(); await Task.Delay(2000); }

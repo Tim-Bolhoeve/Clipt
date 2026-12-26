@@ -49,17 +49,19 @@ internal sealed unsafe class VideoDecoder : IDisposable
         _pkt = av_packet_alloc();
     }
 
-    /// <summary>Decodes the next frame into dst (BGRA, Width×Height). Returns its clip time, or null at the end.</summary>
-    public double? Next(byte[] dst)
+    /// <summary>Decodes the next frame into dst (BGRA, Width×Height). Returns its clip time, or null at the end.
+    /// Frames before <paramref name="from"/> are not converted: they are only passed on the way (much faster).</summary>
+    public double? Next(byte[] dst, double from = double.MinValue)
     {
         while (true)
         {
             int r = avcodec_receive_frame(_dec, _frame);
             if (r >= 0)
             {
-                Convert(dst);
                 long pts = _frame->best_effort_timestamp;
-                return pts == AV_NOPTS_VALUE ? 0 : pts * av_q2d(_tb) - _fileStart;
+                double t = pts == AV_NOPTS_VALUE ? 0 : pts * av_q2d(_tb) - _fileStart;
+                if (t >= from) Convert(dst);
+                return t;
             }
             if (r == AVERROR_EOF) return null;
             if (av_read_frame(_fc, _pkt) < 0) { avcodec_send_packet(_dec, null); continue; }
@@ -71,13 +73,20 @@ internal sealed unsafe class VideoDecoder : IDisposable
     /// <summary>Seeks to the keyframe before t and decodes forward to the frame showing t.</summary>
     public double? DecodeAt(double t, byte[] dst, double frameDur)
     {
+        // Only the last few frames are converted; when the file ends before that, once more with all of them.
+        var at = DecodeAt(t, dst, frameDur, t - 0.1);
+        return at == null || at >= t - 0.1 ? at : DecodeAt(t, dst, frameDur, double.MinValue);
+    }
+
+    double? DecodeAt(double t, byte[] dst, double frameDur, double from)
+    {
         long ts = (long)((t + _fileStart) / av_q2d(_tb));
         av_seek_frame(_fc, _stream, ts, AVSEEK_FLAG_BACKWARD);
         avcodec_flush_buffers(_dec);
         double? got = null;
         while (true)
         {
-            var f = Next(dst);
+            var f = Next(dst, from);
             if (f == null) return got;
             got = f;
             if (f >= t - frameDur * 0.5) return f;

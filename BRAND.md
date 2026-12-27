@@ -156,7 +156,7 @@ Let op: `Accent` was rood en is nu Volt. Loop alle plekken na waar `Accent` gebr
 
 | Component | Stijl |
 |---|---|
-| Zijbalk | `Panel`, 200 breed. Boven: woordmerk (glyph 22 px + "Clipt"). Actief item: `Panel2`-achtergrond + 3 px Volt-streep links. |
+| Zijbalk | `Panel`, 200 breed. Boven: woordmerk (glyph 22 px + "Clipt"). Actief item: `Panel2`-achtergrond + 3 px Volt-streep links. Elk item: icoon (Segoe MDL2 Assets 15, vaste breedte 26) vóór de tekst; Items staan in secties (`NavSection`): lijn (`Line`), kleine titel (H2), knoppen. Sectie "App" met Instellingen staat onderaan. |
 | Primaire knop | Volt / OnAccent-tekst / SemiBold. Max. één per scherm. |
 | Gewone knop | `Panel2`, rand `Line`, tekst Mist. |
 | Gevaarknop ("Verwijderen") | Transparant, rand en tekst Flare; bij hover vlak Flare met Ink950-tekst. |

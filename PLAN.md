@@ -1,6 +1,6 @@
 ﻿# Clipt — plan (tijdelijke naam)
 
-Status (2026-12-27): **uitgebracht en in gebruik**, nieuwste release 0.7.0. Repo (openbaar): https://github.com/Tim-Bolhoeve/Clipt. Secties 8b–8f beschrijven hoe elke fase toen is opgeleverd; bij verschil gelden sectie 6 en de nieuwste sectie. Resultaten fase 0: `spikes/SPIKES.md`.
+Status (2026-12-27): **uitgebracht en in gebruik**, nieuwste release 0.8.0. Repo (openbaar): https://github.com/Tim-Bolhoeve/Clipt. Secties 8b–8f beschrijven hoe elke fase toen is opgeleverd; bij verschil gelden sectie 6 en de nieuwste sectie. Resultaten fase 0: `spikes/SPIKES.md`.
 Doel: lichte clip-software à la ShadowPlay / SteelSeries Moments voor Windows, voor gebruik tussen vrienden.
 Druk op een hotkey → de afgelopen *x* seconden worden een clip → bewerken in de eigen editor → exporteren als MP4 (origineel of gegarandeerd onder de groottelimiet, standaard 20 MB).
 
@@ -9,7 +9,7 @@ Druk op een hotkey → de afgelopen *x* seconden worden een clip → bewerken in
 
 ## Scope versie 1
 **Niet in v1** (bewust uitgesteld, scheelt veel testen/debuggen):
-- **Apps uitsluiten van audio** (3.3) — later.
+- ~~**Apps uitsluiten van audio**~~ — ✅ gebouwd (3.2).
 - **Delen naar Discord via webhook** (5.4) — later. In v1 deel je via klembord (`Ctrl+V`) of het opgeslagen bestand.
 
 **Besloten:** clip-hotkey = `Alt+Z` (zie 3.4).
@@ -86,7 +86,18 @@ Voordeel: crasht de editor, dan blijft de opname gewoon doorlopen.
 
   HEVC/AV1: ×0,7. 20 Mbps = ~150 MB per minuut, ziet er bij snelle games goed uit.
 
-### 3.2 Audio — sporen
+### 3.2 Audio — kanalen (sinds 0.8.0; vervangt de drie vaste sporen hieronder)
+- **Kanalen:** Game, Chat, Media, Aux, Microfoon (`Clipt.Core/Audio/Channels.cs`), elk een eigen spoor. Een kanaal zonder geluid in de clip komt niet in het bestand (Game altijd, zodat er minstens één spoor is).
+- **Pagina "Audio"** in de zijbalk (`Views/AudioView.cs`, idee van Tim naar SteelSeries GG): apps als blokjes naar een ander kanaal slepen (of rechtsklik / "+"), volume 0–200 % en aan/uit per kanaal, microfoonkeuze. **"Niet opgenomen"** = de app blijft uit de clips (dit was 3.3).
+- **Standaard:** chat-apps → Chat; browsers, muziek- en videospelers → Media; de rest → Game. Alleen eigen keuzes staan in `Settings.Apps` (op exe-naam). WebView2/steamwebhelper telt als het programma erboven.
+- **Volumes gelden alleen voor de clip**, niet voor wat je hoort, en worden bij het opnemen toegepast.
+- **Live:** kanaal, volume en microfoon wijzigen zonder herstart; de buffer blijft (`AudioEngine.Apply`).
+- **Verdeling** (`ProcessTree.Plan`): één opname pakt altijd een hele procesboom. Zit er onder een programma iets uit een ander kanaal, dan worden de onderdelen los opgenomen en valt het geluid van dat bovenste programma zelf weg.
+- **Video-editor:** clip = één stuk met al het geluid; rechtsklik → "Geluid splitsen in kanalen" geeft per kanaal een spoor (`ProjectItem.Sound`), en weer samenvoegen kan ook.
+- **Gemeten (2026-12-27, 1080p60, 6 bronnen):** 0,44 % CPU, 83–89 MB.
+- Dev-check: `--test-channels <map> <clip>`; `CLIPT_BUFFER=<map>` laat een test-recorder naast de gewone draaien.
+
+### 3.2b Oude opzet (t/m 0.7.0)
 | Spoor | Bron | Standaard |
 |---|---|---|
 | 1. Desktop/game | Alles wat geluid maakt **behalve Discord** (process loopback, exclude-modus op de Discord-procesboom) | aan |
@@ -102,7 +113,7 @@ Voordeel: crasht de editor, dan blijft de opname gewoon doorlopen.
 - Fallback als process loopback niet werkt: één loopback-spoor van het standaard-uitvoerapparaat (Discord zit dan in de mix → melding in instellingen).
 - Alles timestampen op dezelfde klok (QPC); drift tussen apparaten wegwerken met resampling; stilte opvullen als loopback even geen data levert (anders loopt het uit sync).
 
-### 3.3 Apps uitsluiten (instelling) — ⏸ LATER, niet in v1
+### 3.3 Apps uitsluiten — ✅ gebouwd als "Niet opgenomen" op de Audio-pagina (zie 3.2); hieronder het oude idee
 - Clipt sluit **standaard niets uit**. De gebruiker zet het zelf aan per app met een **iPhone-achtig schuifje** (toggle switch).
 - **Standaardlijst** (alle schuifjes uit):
   Spotify · Apple Music / iTunes · Google Chrome · Microsoft Edge · Firefox · Opera GX · Brave · WhatsApp · Telegram · Microsoft Teams · Steam (meldingsgeluiden)
@@ -225,9 +236,12 @@ Instellingen in `%APPDATA%\Clipt\settings.json`.
 Later toe te voegen (niet in v1): *Apps uitsluiten* (schuifjes per app + "Custom", standaard niets uit), *Discord-delen* (naam + webhook-URL, meerdere), *Weergavenaam bij delen* (standaard Windows-gebruikersnaam).
 
 Ideeën van Tim voor later (2026-12-23, nog niet uitgewerkt):
-- **Meer audiokanalen:** Chat (Discord), Game en Media (browser) elk apart, in plaats van één desktopspoor.
+- ~~**Meer audiokanalen**~~ ✅ gebouwd, zie 3.2.
 - **Equalizer per kanaal**, in te stellen voor de headset van de gebruiker.
 - **Nagebootst surroundgeluid**, zoals in SteelSeries GG (Sonar).
+- **"Capture fps"** (2026-12-27, optie in Instellingen): kleine fps-teller linksboven die ook in de clip komt. Mogelijk plek zelf kiezen: linksboven, rechtsboven, linksonder of rechtsonder.
+- **"Capture hardware statistics"** (2026-12-27, optie in Instellingen): iets groter blok, bijv. ook linksboven, met CPU %, GPU % en RAM % (RAM ook in echte GB's), plus de temperaturen.
+  - Uitzoeken voor beide: hoe je de fps van de game zelf meet (niet die van de opname) zonder adminrechten en zonder gedoe met anti-cheat; CPU-temperatuur vraagt op Windows meestal een driver of adminrechten, GPU-gegevens kunnen via de videokaartdriver. Moet gratis zijn en de recorder licht houden. Ook kiezen: alleen in de clip, of ook live op het scherm.
 - Uitzoeken: aparte kanalen passen bij de huidige opname per app. Equalizer en surround veranderen wat je live hoort; daarvoor moet het geluid waarschijnlijk via een virtueel audioapparaat (driver) lopen. Eerst onderzoeken of dat gratis kan en de recorder licht blijft.
 
 ---
@@ -242,7 +256,7 @@ Ideeën van Tim voor later (2026-12-23, nog niet uitgewerkt):
 5. Auto-update via GitHub Releases met popup "Nieuwe versie beschikbaar" (zie 10).
 
 **Akkoord, maar later (na v1):**
-- Apps uitsluiten van audio (zie 3.3).
+- ~~Apps uitsluiten van audio~~ ✅ (zie 3.2).
 - Delen naar Discord via webhook i.p.v. Tims bot (zie 5.4).
 
 **Nog niet besproken:**

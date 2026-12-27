@@ -212,7 +212,7 @@ public sealed class ProjectTimeline : FrameworkElement
         var shape = new RectangleGeometry(r, 5, 5);
         dc.PushClip(shape);
         dc.DrawRectangle(missing ? MissingFill : audio ? AudioFill : VideoFill, null, r);
-        if (!missing && audio && src?.Audio is { } a) DrawWave(dc, i, a.Peaks, full, x0, x1);
+        if (!missing && audio && Pool?.Sound(i) is { } a) DrawWave(dc, i, a.Peaks, full, x0, x1);
         double textX = Math.Max(full.X, 0) + 7;
         if (!missing && !audio && src?.Poster is { } p)
         {
@@ -226,6 +226,7 @@ public sealed class ProjectTimeline : FrameworkElement
         if (room > 24)
         {
             string name = System.IO.Path.GetFileNameWithoutExtension(i.Path);
+            if (audio && i.Sound > 0 && src?.Info is { } info && i.Sound < info.Audio.Count) name = $"{info.Audio[i.Sound].Title} · {name}";
             var ft = Text(missing ? T("Missing: ", "Ontbreekt: ") + name : name, Label, 11, TextBrush, room);
             if (audio) dc.DrawRoundedRectangle(LabelBack, null, new Rect(textX - 3, full.Y + 3, ft.Width + 6, ft.Height + 1), 3, 3);
             dc.DrawText(ft, new Point(textX, full.Y + 3));

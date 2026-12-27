@@ -32,7 +32,8 @@ From then on Clipt starts with Windows (you can turn that off in Settings) and k
 
 - Works with NVIDIA and AMD graphics cards (hardware encoder), Windows 10 and 11.
 - Protected video (Netflix, Prime Video, Disney+ …) records as black; that's on purpose.
-- Discord calls go into a separate audio track, so you can make them louder, quieter or mute them in the editor.
+- **Audio** (sidebar) — every channel (Game, Chat, Media, Aux, Microphone) becomes its own track in your clips, so you can make each one louder, quieter or mute it in the editor. Discord goes to Chat, browsers and Spotify to Media, everything else to Game; drag an app to another channel, or to *Not recorded* to keep it out of your clips.
+- In the video editor, right-click a clip → *Split sound into channels* to get a track per channel.
 
 ---
 

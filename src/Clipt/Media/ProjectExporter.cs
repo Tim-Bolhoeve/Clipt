@@ -214,7 +214,7 @@ public static class ProjectExporter
             bool fromStart = i.In < 1;
             Input(i.Path, fromStart ? null : i.In, (fromStart ? i.Out : i.Out - i.In) + tail * i.Speed, "-vn");
             string trim = fromStart ? $"atrim=start={F(i.In)},asetpts=PTS-{F(i.In)}/TB," : "";
-            g.Append($"[{input++}:a:0]{trim}aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo,");
+            g.Append($"[{input++}:a:{i.Sound}]{trim}aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo,");
             // Speed: just play the samples faster or slower, like the preview.
             if (i.Speed != 1) g.Append($"asetrate={(int)Math.Round(48000 * i.Speed)},aresample=48000,");
             if (i.Volume != 1) g.Append($"volume={F(i.Volume)},");

@@ -4,7 +4,6 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using Clipt.Core;
-using Clipt.Core.Audio;
 using Microsoft.Win32;
 
 namespace Clipt.Views;
@@ -38,10 +37,9 @@ public sealed class SettingsView : UserControl
         Row(T("Save clip", "Clip opslaan"), HotkeyBox(), T("Click the box and press the new combination (e.g. Alt+Z). Esc = cancel.", "Klik in het vak en druk de nieuwe combinatie (bijv. Alt+Z). Esc = annuleren."));
 
         Section("AUDIO");
-        var mics = new List<(string, string)> { (T("Default microphone", "Standaardmicrofoon"), "default"), (T("No microphone", "Geen microfoon"), "none") };
-        try { mics.AddRange(Wasapi.ListEndpoints(1).Select(e => (e.Name, e.Id))); } catch (Exception e) { Log.Warn($"mic list: {e.Message}"); }
-        Row(T("Microphone", "Microfoon"), Choice(mics, S.Microphone, v => S.Microphone = v));
-        Row(null, Switch(T("Record Discord as a separate track", "Discord als apart spoor opnemen"), S.RecordDiscord, v => S.RecordDiscord = v));
+        var audio = new Button { Content = T("Open Audio", "Audio openen") };
+        audio.Click += (_, _) => (Window.GetWindow(this) as MainWindow)?.ShowAudio();
+        Row(T("Microphone and channels", "Microfoon en kanalen"), audio, T("Which app goes into which track of your clips, volumes and your microphone.", "Welke app in welk spoor van je clips komt, volumes en je microfoon."));
 
         Section(T("CLIPS AND EXPORT", "CLIPS EN EXPORT"));
         var folder = new TextBlock { Text = S.MainFolder, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
@@ -141,6 +139,7 @@ public sealed class SettingsView : UserControl
             int moved = await Task.Run(() =>
             {
                 int n = 0;
+                var places = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var f in files)
                 {
                     string rel = Path.GetRelativePath(from, f);
@@ -151,10 +150,12 @@ public sealed class SettingsView : UserControl
                     {
                         File.Move(f, dst);
                         if (File.Exists(f + ".json")) File.Move(f + ".json", dst + ".json", true);
+                        places[f] = dst;
                         n++;
                     }
                     catch (Exception e) { Log.Warn($"move {f}: {e.Message}"); }
                 }
+                Media.Project.MoveClips(Settings.ProjectFile, places);
                 // Favourites go along (paths in it are relative to the clips folder).
                 string favFrom = Path.Combine(from, ".clipt", "favorites.json"), favTo = Path.Combine(to, ".clipt", "favorites.json");
                 if (File.Exists(favFrom) && !File.Exists(favTo))

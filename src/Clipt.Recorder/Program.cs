@@ -27,7 +27,7 @@ settingsPath ??= Settings.DefaultPath;
 
 SetProcessDpiAwarenessContext(-4); // per-monitor v2: real pixel coordinates for fullscreen detection
 
-using var single = new Mutex(true, AppUpdate.RecorderMutexName, out bool first);
+using var single = new Mutex(true, AppUpdate.RecorderMutexName + (Environment.GetEnvironmentVariable("CLIPT_BUFFER") != null ? ".dev" : ""), out bool first);
 if (!first)
 {
     // Already running (e.g. the desktop shortcut clicked again): open the window instead of doing nothing.

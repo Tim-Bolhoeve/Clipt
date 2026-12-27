@@ -63,16 +63,22 @@ internal sealed unsafe class AacEncoder : IDisposable
     }
 }
 
-/// <summary>One output audio track (desktop / Discord / mic): a set of capture streams summed and AAC-encoded.</summary>
+/// <summary>One output audio track (a channel): a set of capture streams summed and AAC-encoded.</summary>
 internal sealed class AudioTrack : IDisposable
 {
-    public string Name { get; }
+    const float Audible = 0.0003f; // about -70 dB
+    public Channel Channel { get; }
+    public string Name => Channel.Title;
     public AacEncoder Encoder { get; }
     readonly Dictionary<string, CaptureStream> _sources = new();
     readonly object _lock = new();
+    /// <summary>Whole seconds of the shared clock in which there was sound.</summary>
+    readonly Queue<long> _heard = new();
+    long _lastHeard = long.MinValue;
+    float _gain = float.NaN;
     public long NextSample = long.MinValue;
 
-    public AudioTrack(string name, long bitrate) { Name = name; Encoder = new AacEncoder(bitrate); }
+    public AudioTrack(Channel channel) { Channel = channel; Encoder = new AacEncoder(channel.Bitrate); }
 
     public IReadOnlyCollection<string> SourceKeys { get { lock (_lock) return _sources.Keys.ToList(); } }
 
@@ -87,11 +93,29 @@ internal sealed class AudioTrack : IDisposable
 
     public bool Has(string key) { lock (_lock) return _sources.ContainsKey(key); }
 
-    public void Mix(long pos, Span<float> dst)
+    public void Mix(long pos, Span<float> dst, float gain)
     {
         dst.Clear();
         lock (_lock) foreach (var s in _sources.Values) s.Fifo.MixInto(pos, dst, 1f);
+        // The volume glides to its new value within the block: no clicks while the slider moves.
+        float from = float.IsNaN(_gain) ? gain : _gain, peak = 0;
+        for (int i = 0; i < dst.Length; i++)
+        {
+            dst[i] *= from + (gain - from) * i / dst.Length;
+            peak = Math.Max(peak, Math.Abs(dst[i]));
+        }
+        _gain = gain;
+        long second = pos / CaptureStream.Rate;
+        if (peak < Audible || second == _lastHeard) return;
+        lock (_heard)
+        {
+            _heard.Enqueue(_lastHeard = second);
+            while (_heard.Peek() < second - 700) _heard.Dequeue(); // longer than the longest clip
+        }
     }
+
+    /// <summary>Was there any sound between two moments (seconds on the shared clock)?</summary>
+    public bool HeardBetween(double from, double to) { lock (_heard) return _heard.Any(s => s + 1 > from && s < to); }
 
     /// <summary>Removes sources whose capture thread died (e.g. the app closed).</summary>
     public void DropFailed()
@@ -109,30 +133,30 @@ internal sealed class AudioTrack : IDisposable
 }
 
 /// <summary>
-/// Builds the three audio tracks and keeps their sources up to date:
-/// - Desktop: one process-loopback capture per app with an audio session, excluding Discord, audio routers
-///   (Sonar/Broadcast/Voicemeeter re-render your mic) and Clipt itself. Phase 0 showed a single
-///   "everything except Discord" capture would record the user's own voice twice.
-/// - Discord: process loopback of the Discord process tree.
-/// - Mic: the chosen (or default) capture device.
+/// One audio track per channel (Game, Chat, Media, Aux, Microphone), with its sources kept up to date: one process-loopback capture per
+/// app with an audio session, in the channel the user (or the default) gave it. Audio routers (Sonar/Broadcast/Voicemeeter) play your
+/// mic again and stay out. Which app goes where, volumes and the mic can change while recording: the buffer is kept.
 /// </summary>
 internal sealed class AudioEngine : IDisposable
 {
     public const double Latency = 0.15; // seconds the encoder stays behind real time so late packets still land
 
-    static readonly string[] Routers = { "steelseriessonar", "nvidia broadcast", "voicemeeter", "voicemeeterpro", "voicemeeter8", "voicemeeter8x64",
-                                         "voicemeeterpro_x64", "voicemeeter_x64", "audiodg", "audiorelay", "obs64", "obs32" };
-    readonly Settings _settings;
-    public AudioTrack Desktop { get; } = new("Desktop", 192_000);
-    public AudioTrack Discord { get; } = new("Discord", 160_000);
-    public AudioTrack Mic { get; } = new("Microphone", 160_000); // track title in the clip; the editor shows it in the UI language
-    public IReadOnlyList<AudioTrack> Tracks => new[] { Desktop, Discord, Mic };
+    volatile Settings _settings;
+    public IReadOnlyList<AudioTrack> Tracks { get; } = Channels.All.Select(c => new AudioTrack(c)).ToArray();
 
     Thread? _pump, _manager;
+    readonly AutoResetEvent _wake = new(false);
     volatile bool _stop;
     string _micKey = "";
 
     public AudioEngine(Settings settings) => _settings = settings;
+
+    /// <summary>Takes over new settings right away, without a gap in the recording.</summary>
+    public void Apply(Settings settings) { _settings = settings; _wake.Set(); }
+
+    /// <summary>The tracks worth keeping in a clip: those with sound in it. Game always, so there is at least one.</summary>
+    public IReadOnlyList<(int Index, string Title)> HeardTracks(double from, double to) =>
+        Tracks.Select((t, i) => (Track: t, i)).Where(x => x.i == 0 || x.Track.HeardBetween(from, to)).Select(x => (x.i, x.Track.Name)).ToList();
 
     public void Start()
     {
@@ -147,70 +171,45 @@ internal sealed class AudioEngine : IDisposable
     {
         while (!_stop)
         {
-            for (int i = 0; i < 20 && !_stop; i++) Thread.Sleep(100);
+            _wake.WaitOne(2000);
+            if (_stop) return;
             try { RefreshSources(); } catch (Exception e) { Log.Warn($"audio refresh: {e.Message}"); }
         }
     }
 
-    /// <summary>Re-scans apps/Discord/mic every 2 s and adds or removes capture streams.</summary>
+    /// <summary>Re-scans apps and mic (every 2 s and after a change) and adds or removes capture streams.</summary>
     void RefreshSources()
     {
+        var s = _settings;
         foreach (var t in Tracks) t.DropFailed();
         var tree = ProcessTree.Snapshot();
-        uint self = (uint)Environment.ProcessId;
-        var excluded = new HashSet<string>(Routers.Concat(_settings.ExcludedApps.Select(a => a.ToLowerInvariant().Replace(".exe", ""))));
-        bool IsExcluded(uint pid) => pid == self || (tree.TryGetValue(pid, out var p) && (excluded.Contains(p.Name) || p.Name == "discord"));
+        var plan = ProcessTree.Plan(tree, Wasapi.RenderSessions().Keys, app => Channels.Of(s, app), (uint)Environment.ProcessId);
+        string micId = s.Microphone switch { "none" => "", "default" => Wasapi.DefaultEndpointId(1), var id => id };
+        if (_micKey != micId) { Log.Info($"microphone: {micId}"); _micKey = micId; }
 
-        // Discord: root of each Discord tree.
-        var discordRoots = _settings.RecordDiscord ? tree.Where(kv => kv.Value.Name == "discord" &&
-            !(tree.TryGetValue(kv.Value.Parent, out var par) && par.Name == "discord")).Select(kv => kv.Key).ToHashSet() : new();
-        Sync(Discord, discordRoots.Select(p => "pid:" + p), key => ProcessLoopback(uint.Parse(key[4..]), "discord"));
-
-        // Desktop: apps with audio sessions; include whole trees but never a tree that contains an excluded process.
-        var candidates = Wasapi.RenderSessionPids().Where(p => tree.ContainsKey(p) && !IsExcluded(p)).ToHashSet();
-        var include = new HashSet<uint>();
-        foreach (var pid in candidates)
-        {
-            if (ProcessTree.HasAncestorIn(tree, pid, candidates)) continue;         // covered by an ancestor's tree
-            if (ProcessTree.SubtreeAny(tree, pid, IsExcluded)) continue;             // would also capture Discord/router/us
-            include.Add(pid);
-        }
-        // Children of a skipped parent are fine on their own: re-add candidates whose covering ancestor was rejected.
-        foreach (var pid in candidates)
-            if (!include.Contains(pid) && !ProcessTree.HasAncestorIn(tree, pid, include) && !ProcessTree.SubtreeAny(tree, pid, IsExcluded))
-                include.Add(pid);
-        Sync(Desktop, include.Select(p => "pid:" + p), key => ProcessLoopback(uint.Parse(key[4..]), tree.GetValueOrDefault(uint.Parse(key[4..])).Name));
-
-        // Mic: follows the Windows default unless a device id is set.
-        if (_settings.Microphone != "none")
-        {
-            string id = _settings.Microphone == "default" ? Wasapi.DefaultEndpointId(1) : _settings.Microphone;
-            Sync(Mic, id.Length > 0 ? new[] { "mic:" + id } : Array.Empty<string>(), key =>
-                new CaptureStream("mic", Wasapi.ActivateEndpointById(key[4..]), loopback: false));
-            if (_micKey != id) { Log.Info($"microphone: {id}"); _micKey = id; }
-        }
-    }
-
-    static CaptureStream ProcessLoopback(uint pid, string? name) =>
-        new($"{name}({pid})", Wasapi.ActivateProcessLoopback(pid, include: true), loopback: true);
-
-    static void Sync(AudioTrack track, IEnumerable<string> wanted, Func<string, CaptureStream> create)
-    {
-        var want = wanted.ToHashSet();
-        foreach (var k in track.SourceKeys.Where(k => !want.Contains(k)).ToList())
-        {
-            track.Remove(k);
-            Log.Info($"{track.Name}: removed {k}");
-        }
-        foreach (var k in want.Where(k => !track.Has(k)))
-        {
-            try
+        // First take everything away, then add: an app that moves is never in two channels.
+        var wanted = Tracks.Select(t => (Track: t, Keys: (s.MutedChannels.Contains(t.Channel.Id) ? Enumerable.Empty<string>()
+            : t.Channel.Id == Channels.Mic ? (micId.Length > 0 ? new[] { "mic:" + micId } : Array.Empty<string>())
+            : plan.Where(p => p.Value == t.Channel.Id).Select(p => "pid:" + p.Key)).ToHashSet())).ToList();
+        foreach (var (track, keys) in wanted)
+            foreach (var k in track.SourceKeys.Where(k => !keys.Contains(k)).ToList())
             {
-                track.Add(k, create(k));
-                Log.Info($"{track.Name}: added {k}");
+                track.Remove(k);
+                Log.Info($"{track.Name}: removed {k}");
             }
-            catch (Exception e) { Log.Warn($"{track.Name}: cannot capture {k}: {e.Message}"); }
-        }
+        foreach (var (track, keys) in wanted)
+            foreach (var k in keys.Where(k => !track.Has(k)))
+            {
+                string name = k.StartsWith("mic:") ? "mic" : tree[uint.Parse(k[4..])].Name;
+                try
+                {
+                    track.Add(k, name == "mic" && k.StartsWith("mic:")
+                        ? new CaptureStream("mic", Wasapi.ActivateEndpointById(k[4..]), loopback: false)
+                        : new CaptureStream($"{name}({k[4..]})", Wasapi.ActivateProcessLoopback(uint.Parse(k[4..]), include: true), loopback: true));
+                    Log.Info($"{track.Name}: added {name} {k}");
+                }
+                catch (Exception e) { Log.Warn($"{track.Name}: cannot capture {name} {k}: {e.Message}"); }
+            }
     }
 
     /// <summary>Every 10 ms: mix and encode all complete 1024-sample blocks that are older than <see cref="Latency"/>.</summary>
@@ -221,6 +220,7 @@ internal sealed class AudioEngine : IDisposable
         {
             Thread.Sleep(10);
             long target = (long)((Clock.Now - Latency) * CaptureStream.Rate);
+            var s = _settings;
             foreach (var t in Tracks)
             {
                 try
@@ -229,7 +229,7 @@ internal sealed class AudioEngine : IDisposable
                     if (target - t.NextSample > CaptureStream.Rate * 2) t.NextSample = target; // stalled: skip ahead
                     while (t.NextSample + AacEncoder.FrameSize <= target)
                     {
-                        t.Mix(t.NextSample, block);
+                        t.Mix(t.NextSample, block, s.VolumeOf(t.Channel.Id) / 100f);
                         t.Encoder.Encode(block, t.NextSample);
                         t.NextSample += AacEncoder.FrameSize;
                     }
@@ -242,66 +242,9 @@ internal sealed class AudioEngine : IDisposable
     public void Dispose()
     {
         _stop = true;
+        _wake.Set();
         _pump?.Join(1000);
         _manager?.Join(3000);
         foreach (var t in Tracks) t.Dispose();
-    }
-}
-
-internal static class ProcessTree
-{
-    public readonly record struct Proc(uint Parent, string Name);
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    struct PROCESSENTRY32W
-    {
-        public uint dwSize, cntUsage, th32ProcessID; public IntPtr th32DefaultHeapID; public uint th32ModuleID, cntThreads, th32ParentProcessID;
-        public int pcPriClassBase; public uint dwFlags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szExeFile;
-    }
-    [DllImport("kernel32.dll")] static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32FirstW(IntPtr h, ref PROCESSENTRY32W e);
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32NextW(IntPtr h, ref PROCESSENTRY32W e);
-    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
-
-    /// <summary>pid → (parent, lower-case name without .exe).</summary>
-    public static Dictionary<uint, Proc> Snapshot()
-    {
-        var all = new Dictionary<uint, Proc>();
-        var h = CreateToolhelp32Snapshot(2, 0);
-        var e = new PROCESSENTRY32W { dwSize = (uint)Marshal.SizeOf<PROCESSENTRY32W>() };
-        for (bool ok = Process32FirstW(h, ref e); ok; ok = Process32NextW(h, ref e))
-        {
-            var n = e.szExeFile.ToLowerInvariant();
-            if (n.EndsWith(".exe")) n = n[..^4];
-            all[e.th32ProcessID] = new Proc(e.th32ParentProcessID, n);
-        }
-        CloseHandle(h);
-        return all;
-    }
-
-    public static bool HasAncestorIn(Dictionary<uint, Proc> tree, uint pid, HashSet<uint> set)
-    {
-        var seen = new HashSet<uint>();
-        while (tree.TryGetValue(pid, out var p) && p.Parent != 0 && seen.Add(pid))
-        {
-            if (set.Contains(p.Parent)) return true;
-            pid = p.Parent;
-        }
-        return false;
-    }
-
-    public static bool SubtreeAny(Dictionary<uint, Proc> tree, uint root, Func<uint, bool> pred)
-    {
-        var stack = new Stack<uint>();
-        stack.Push(root);
-        var seen = new HashSet<uint>();
-        while (stack.Count > 0)
-        {
-            var pid = stack.Pop();
-            if (!seen.Add(pid)) continue;
-            if (pid != root && pred(pid)) return true;
-            foreach (var kv in tree) if (kv.Value.Parent == pid && kv.Key != pid) stack.Push(kv.Key);
-        }
-        return false;
     }
 }

@@ -1,5 +1,6 @@
 ﻿using System.Text.Json;
 using System.Text.Json.Serialization;
+using Clipt.Core.Audio;
 
 namespace Clipt.Core;
 
@@ -22,7 +23,6 @@ public sealed class Settings
     public int SecondsAfter { get; set; } = 0;
     public string Hotkey { get; set; } = "Alt+Z";
     public bool RecordCursor { get; set; } = true;
-    public bool RecordDiscord { get; set; } = true;
     /// <summary>"default", "none" or a WASAPI endpoint id.</summary>
     public string Microphone { get; set; } = "default";
     public bool ClipSound { get; set; } = true;
@@ -47,15 +47,24 @@ public sealed class Settings
     public string Language { get; set; } = "en";
     /// <summary>"system" (default: follow the Windows light/dark app mode), "dark" or "light".</summary>
     public string Theme { get; set; } = "system";
-    /// <summary>Extra process names (without .exe) left out of the desktop track. UI for this comes after v1.</summary>
-    public List<string> ExcludedApps { get; set; } = new();
+    /// <summary>Audio page: apps the user put in a channel (key: exe name, see <see cref="Channels"/>). The rest follow the defaults.</summary>
+    public Dictionary<string, AppRule> Apps { get; set; } = new();
+    /// <summary>Recording volume per channel in percent; missing = 100.</summary>
+    public Dictionary<string, int> ChannelVolumes { get; set; } = new();
+    /// <summary>Channels that are not recorded for now.</summary>
+    public List<string> MutedChannels { get; set; } = new();
+    public int VolumeOf(string channel) => ChannelVolumes.TryGetValue(channel, out int v) ? v : 100;
+
+    // Before 0.8.0; only read by Migrate, never written again.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? RecordDiscord { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<string>? ExcludedApps { get; set; }
 
     /// <summary>Named after the app (not "clips") so it never mixes with a folder the user already has.</summary>
     [JsonIgnore] public string ClipsFolder => Path.Combine(MainFolder, "Clipt");
     /// <summary>Clips folder before 0.5.2; recognised clips are moved to <see cref="ClipsFolder"/> on start.</summary>
     [JsonIgnore] public string OldClipsFolder => Path.Combine(MainFolder, "clips");
     /// <summary>Rolling recording buffer: local app data (hidden, not roaming), out of sight of the user.</summary>
-    [JsonIgnore] public static string BufferFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Clipt", "buffer");
+    [JsonIgnore] public static string BufferFolder => Environment.GetEnvironmentVariable("CLIPT_BUFFER") /* dev check */ ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Clipt", "buffer");
     /// <summary>Where the buffer lived before 0.5.1 (inside the main folder); cleaned up on start.</summary>
     [JsonIgnore] public string OldBufferFolder => Path.Combine(MainFolder, "buffer");
     [JsonIgnore] public string ExportsFolder => Path.Combine(MainFolder, "Clipt exports");
@@ -73,8 +82,7 @@ public sealed class Settings
     public bool CaptureDiffers(Settings o) =>
         MainFolder != o.MainFolder || Monitor != o.Monitor || Height != o.Height || Aspect != o.Aspect || Fps != o.Fps ||
         BitrateMbps != o.BitrateMbps || Encoder != o.Encoder || SecondsBack != o.SecondsBack || SecondsAfter != o.SecondsAfter ||
-        RecordCursor != o.RecordCursor || RecordDiscord != o.RecordDiscord || Microphone != o.Microphone ||
-        !ExcludedApps.SequenceEqual(o.ExcludedApps);
+        RecordCursor != o.RecordCursor; // sound changes are taken over while recording
 
     public static Settings LoadOrCreate(string path)
     {
@@ -110,7 +118,10 @@ public sealed class Settings
     void Migrate()
     {
         if (Version < 1 && SizeLimitMB == 10) SizeLimitMB = DiscordFreeMB; // the default up to 0.6.0
-        Version = Math.Max(Version, 1);
+        if (RecordDiscord == false) foreach (var d in new[] { "discord", "discordptb", "discordcanary" }) Apps.TryAdd(d, new() { Channel = Channels.Off });
+        foreach (var a in ExcludedApps ?? new()) Apps.TryAdd(Channels.Key(a), new() { Channel = Channels.Off });
+        (RecordDiscord, ExcludedApps) = (null, null);
+        Version = Math.Max(Version, 2);
     }
 
     void Clamp()
@@ -122,6 +133,9 @@ public sealed class Settings
         BitrateMbps = Math.Clamp(BitrateMbps, 0, 150);
         SizeLimitMB = Math.Clamp(SizeLimitMB, 1, MaxSizeLimitMB);
         MaxStorageGB = Math.Clamp(MaxStorageGB, 0, 100_000);
+        Apps ??= new(); ChannelVolumes ??= new(); MutedChannels ??= new();
+        foreach (var k in Apps.Where(a => a.Value == null || a.Value.Channel != Channels.Off && (a.Value.Channel == Channels.Mic || Channels.All.All(c => c.Id != a.Value.Channel))).Select(a => a.Key).ToList()) Apps.Remove(k);
+        foreach (var k in ChannelVolumes.Keys.ToList()) ChannelVolumes[k] = Math.Clamp(ChannelVolumes[k], 0, Channels.MaxVolume);
         if (DefaultExport != "small") DefaultExport = "original";
     }
 

@@ -71,7 +71,7 @@ public sealed class ProjectPlayer : IDisposable
     {
         var audio = new List<AudioPart>();
         foreach (var (i, crossIn, tail) in p.HeardItems())
-            if (pool.Get(i.Path).Audio is { } a)
+            if (pool.Sound(i) is { } a)
                 audio.Add(new AudioPart(Frame(i.Start), i.In * DecodedTrack.Rate, Frame(i.Length), a.Samples, i.Speed, (float)i.Volume, i.Fades.In * DecodedTrack.Rate, i.Fades.Out * DecodedTrack.Rate, crossIn * DecodedTrack.Rate, tail * DecodedTrack.Rate));
         var video = p.VideoSegments(i => pool.Get(i.Path) is { Missing: false, Info: not null });
         var canvas = (W: Width, H: Height);

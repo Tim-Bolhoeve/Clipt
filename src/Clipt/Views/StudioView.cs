@@ -35,7 +35,7 @@ public sealed class StudioView : UserControl, IDisposable
     readonly TextBox _search = new() { VerticalContentAlignment = VerticalAlignment.Center };
     readonly TextBlock _binEmpty = new() { TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, Margin = new Thickness(16, 40, 16, 0), IsHitTestVisible = false };
     List<BinClip> _clips = new();
-    readonly StackPanel _headers = new() { Width = 108 };
+    readonly StackPanel _headers = new() { Width = 118 };
     readonly TranslateTransform _headersShift = new();
     readonly ScrollBar _scroll = new() { Orientation = Orientation.Horizontal, Height = 12, Margin = new Thickness(0, 4, 0, 0) };
     readonly ScrollBar _scrollY = new() { Orientation = Orientation.Vertical, Width = 12, Margin = new Thickness(4, ProjectTimeline.Ruler, 0, 0) };
@@ -181,7 +181,7 @@ public sealed class StudioView : UserControl, IDisposable
         var headerClip = new Canvas { ClipToBounds = true, Margin = new Thickness(0, ProjectTimeline.Ruler, 0, 0) };
         headerClip.Children.Add(_headers);
         var tl = new Grid();
-        tl.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(108) });
+        tl.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(118) });
         tl.ColumnDefinitions.Add(new ColumnDefinition());
         tl.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         tl.RowDefinitions.Add(new RowDefinition());
@@ -235,7 +235,7 @@ public sealed class StudioView : UserControl, IDisposable
         _scroll.ValueChanged += (_, _) => { if (!_syncingScroll) _timeline.SetView(_timeline.PixelsPerSecond, _scroll.Value, _timeline.OffsetY); };
         _scrollY.ValueChanged += (_, _) => { if (!_syncingScroll) _timeline.SetView(_timeline.PixelsPerSecond, _timeline.OffsetX, _scrollY.Value); };
         _player.Stopped += () => { _play.Content = "▶"; _timeline.Position = _player.Position; UpdateTime(); };
-        _pool.Loaded += () => { _dirty = true; _timeline.Invalidate(); };
+        _pool.Loaded += () => { _dirty = true; _timeline.Invalidate(); BuildHeaders(); };
         _rescan.Tick += (_, _) => { _rescan.Stop(); ScanClips(); };
         Loaded += (_, _) => { if (Window.GetWindow(this) is { } w) w.PreviewKeyDown += OnKey; CompositionTarget.Rendering += OnFrame; Focus(); };
         Unloaded += (_, _) => { if (Window.GetWindow(this) is { } w) w.PreviewKeyDown -= OnKey; CompositionTarget.Rendering -= OnFrame; };
@@ -433,6 +433,19 @@ public sealed class StudioView : UserControl, IDisposable
     List<(ProjectItem Item, bool Sound)> SelectedItems() =>
         _project.Tracks.SelectMany(t => t.Items.Select(i => (i, t.Audio))).Where(x => _timeline.Selection.Contains(x.i.Id)).OrderBy(x => x.i.Start).ToList();
 
+    /// <summary>The separate sound tracks in a clip of Clipt; empty for any other file.</summary>
+    IReadOnlyList<int> ChannelsOf(ProjectItem i) =>
+        _pool.Get(i.Path).Info is { } info && info.Sources.Count < info.Audio.Count ? info.Sources.Select(a => a.Index).ToList() : Array.Empty<int>();
+
+    void SplitSound() => Edit(() => _project.SplitSound(_timeline.Selection, ChannelsOf));
+
+    /// <summary>Name of a track: the channel when everything on it is of the same one, else its number.</summary>
+    string HeaderOf(ProjectTrack t)
+    {
+        var names = t.Items.Select(i => i.Sound > 0 && _pool.Get(i.Path).Info is { } info && i.Sound < info.Audio.Count ? info.Audio[i.Sound].Title : "").Distinct().ToList();
+        return names.Count == 1 && names[0].Length > 0 ? names[0] == T("Microphone", "Microfoon") ? "Mic" : names[0] : _project.NameOf(t);
+    }
+
     void ResetEffects() => Edit(() => { _project.SetCross(_timeline.Selection, 0); foreach (var (i, _) in SelectedItems()) i.CopyEffects(new ProjectItem()); return true; });
 
     void CopyEffects()
@@ -498,6 +511,10 @@ public sealed class StudioView : UserControl, IDisposable
             menu.Items.Add(Item(crossed ? T("Remove crossfade", "Overvloeien weghalen") : T("Crossfade from the previous piece", "Laat het vorige stuk overvloeien"), () => Edit(() => _project.SetCross(_timeline.Selection, crossed ? 0 : 1))));
             menu.Items.Add(Item(T("Copy effects", "Effecten kopiëren"), CopyEffects));
             menu.Items.Add(Item(T("Paste effects", "Effecten plakken"), PasteEffects, enabled: _copiedPicture != null || _copiedSound != null));
+            if (SelectedItems().Any(s => s.Sound && s.Item.Sound == 0 && ChannelsOf(s.Item).Count > 1))
+                menu.Items.Add(Item(T("Split sound into channels", "Geluid splitsen in kanalen"), SplitSound));
+            if (SelectedItems().Any(s => s.Item.Sound > 0))
+                menu.Items.Add(Item(T("Join the channels again", "Kanalen weer samenvoegen"), () => Edit(() => _project.JoinSound(_timeline.Selection))));
             if (_project.Items.Any(i => i.Link != 0 && _timeline.Selection.Contains(i.Id)))
                 menu.Items.Add(Item(T("Unlink video and audio", "Video en audio loskoppelen"), () => Edit(() => { _project.Unlink(_timeline.Selection); _timeline.Selection.Clear(); _timeline.Selection.Add(item.Id); return true; })));
         }
@@ -524,7 +541,7 @@ public sealed class StudioView : UserControl, IDisposable
             toggle.Click += (_, _) => Edit(() => { track.Off = !track.Off; return true; });
             remove.Click += (_, _) => Edit(() => _project.Tracks.Remove(track));
             row.Children.Add(remove); row.Children.Add(toggle);
-            row.Children.Add(new TextBlock { Text = _project.NameOf(track), FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0), Foreground = Brand.Brush(track.Off ? "Faint" : "Text") });
+            row.Children.Add(new TextBlock { Text = HeaderOf(track), ToolTip = _project.NameOf(track), TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0), Foreground = Brand.Brush(track.Off ? "Faint" : "Text") });
             _headers.Children.Add(row);
         }
     }
@@ -811,6 +828,18 @@ public sealed class StudioView : UserControl, IDisposable
         _player.Pictures = 0; _player.SlowestPicture = 0;
         double p0 = _timeline.Position; TogglePlay(); await Task.Delay(2000); double p1 = _player.Position; PausePlayer();
         Say($"played over the crossfade {p0:0.0}-{p1:0.0}: {_player.Pictures / (p1 - p0):0} pictures/s, slowest {_player.SlowestPicture:0.0} ms");
+        // Sound of every clip per channel, and back.
+        string whole = Dump();
+        _timeline.Selection.Clear(); _timeline.Selection.UnionWith(_project.Items.Select(i => i.Id));
+        SplitSound();
+        for (int k = 0; k < 100 && (_pool.Loading > 0 || k == 0); k++) await Task.Delay(50);
+        Say($"split: {Dump()} | tracks {string.Join(", ", _project.Kind(true).Select(HeaderOf))} | links {string.Join(" ", _project.Items.GroupBy(i => i.Link).Select(g => $"{g.Key}:{g.Count()}"))}");
+        string split = Dump();
+        Edit(() => _project.JoinSound(_timeline.Selection));
+        Say("joined, same as before: " + (Dump().Split(" A")[..2].SequenceEqual(whole.Split(" A")[..2]) && _project.Items.All(i => i.Sound == 0)));
+        Undo();
+        Say("undo: split again " + (Dump() == split));
+        await Task.Delay(300);
         if (tab == 0) { SetHead(V(1).Start + 0.5); _effects.Open(0); _timeline.ZoomToFit(); await Task.Delay(600); return; }
         Pick(0); _effects.Open(tab); SetHead(1.2);
         _timeline.ZoomToFit(); _timeline.SetView(_timeline.PixelsPerSecond, 0, 0);

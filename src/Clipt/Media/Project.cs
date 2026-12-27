@@ -14,6 +14,8 @@ public sealed class ProjectItem
     public double Start { get; set; }
     public double In { get; set; }
     public double Out { get; set; }
+    /// <summary>Which sound of the file: 0 = the first (in clips of Clipt: everything together), else the number of the track.</summary>
+    public int Sound { get; set; }
     /// <summary>Length of the whole source file: how far the edges can be pulled out.</summary>
     public double SourceLength { get; set; }
 
@@ -90,6 +92,7 @@ public sealed class ProjectItem
         Speed = Speed > 0 ? In(Speed, 0.1, 10, 1) : 1;
         FadeIn = In(FadeIn, 0, 60, 0); FadeOut = In(FadeOut, 0, 60, 0);
         Cross = In(Cross, 0, 10, 0);
+        Sound = Math.Max(0, Sound);
         Volume = In(Volume, 0, 4, 1); Zoom = In(Zoom, 1, 4, 1);
         Brightness = Math.Clamp(Brightness, -100, 100); Contrast = Math.Clamp(Contrast, -100, 100); Saturation = Math.Clamp(Saturation, -100, 100);
         PanX = Math.Clamp(PanX, -100, 100); PanY = Math.Clamp(PanY, -100, 100);
@@ -162,6 +165,20 @@ public sealed class Project
             File.Move(file + ".tmp", file, true);
         }
         catch (Exception e) { Log.Warn($"project save: {e.Message}"); }
+    }
+
+    /// <summary>Clips were moved to another folder (old → new path): the saved project follows them.</summary>
+    public static void MoveClips(string file, IReadOnlyDictionary<string, string> places)
+    {
+        if (!File.Exists(file)) return;
+        try
+        {
+            var p = FromJson(File.ReadAllText(file));
+            var moved = p.Items.Where(i => places.ContainsKey(i.Path)).ToList();
+            foreach (var i in moved) i.Path = places[i.Path];
+            if (moved.Count > 0) p.Save(file);
+        }
+        catch (Exception e) { Log.Warn($"project paths: {e.Message}"); }
     }
 
     [JsonIgnore] public IEnumerable<ProjectItem> Items => Tracks.SelectMany(t => t.Items);
@@ -393,6 +410,48 @@ public sealed class Project
 
     public void Remove(HashSet<int> ids) { foreach (var t in Tracks) t.Items.RemoveAll(i => ids.Contains(i.Id)); EndCrosses(); }
 
+    /// <summary>The sound of clips apart: a piece per channel (Game, Chat, Media…) under each other, still linked to the picture.
+    /// channels gives the track numbers in the file; fewer than two = nothing to split.</summary>
+    public bool SplitSound(HashSet<int> ids, Func<ProjectItem, IReadOnlyList<int>> channels)
+    {
+        bool changed = false;
+        foreach (var item in Kind(true).SelectMany(t => t.Items).Where(i => ids.Contains(i.Id) && i.Sound == 0).OrderBy(i => i.Start).ToList())
+        {
+            var list = channels(item);
+            if (list.Count < 2) continue;
+            changed = true;
+            item.Sound = list[0];
+            int number = NumberOf(TrackOf(item));
+            foreach (int n in list.Skip(1))
+            {
+                // The next track down with room, so the same channel of several clips ends up on the same track.
+                bool Free(ProjectTrack t) => t.Items.All(o => o.Start >= item.End - Eps || o.End <= item.Start + Eps);
+                do number++; while (number < Kind(true).Count && !Free(Kind(true)[number]));
+                var copy = item.Clone();
+                (copy.Id, copy.Sound) = (++LastId, n);
+                var track = Track(true, number);
+                track.Items.Add(copy);
+                track.Items.Sort((a, b) => a.Start.CompareTo(b.Start));
+                ids.Add(copy.Id);
+            }
+        }
+        EndCrosses();
+        return changed;
+    }
+
+    /// <summary>Back to one piece with all the sound (volumes and fades of the first channel).</summary>
+    public bool JoinSound(HashSet<int> ids)
+    {
+        var parts = Kind(true).SelectMany(t => t.Items).Where(i => ids.Contains(i.Id) && i.Sound > 0).ToList();
+        foreach (var g in parts.GroupBy(i => (i.Link, i.Path, Math.Round(i.Start, 2), Math.Round(i.In, 2))))
+        {
+            g.First().Sound = 0;
+            foreach (var other in g.Skip(1)) { TrackOf(other).Items.Remove(other); ids.Remove(other.Id); }
+        }
+        EndCrosses();
+        return parts.Count > 0;
+    }
+
     public void Unlink(HashSet<int> ids) { foreach (var i in Items) if (ids.Contains(i.Id)) i.Link = 0; }
 
     public List<CopiedItem> Copy(HashSet<int> ids)
@@ -469,7 +528,9 @@ public sealed class MediaPool : IDisposable
     public sealed class Source
     {
         public ClipInfo? Info;
-        public DecodedTrack? Audio;
+        /// <summary>Decoded sound per track of the file; null = still loading.</summary>
+        public readonly Dictionary<int, DecodedTrack?> Sounds = new();
+        public DecodedTrack? Audio => Sounds.GetValueOrDefault(0);
         public System.Windows.Media.Imaging.BitmapSource? Poster;
         public bool Missing;
     }
@@ -490,6 +551,32 @@ public sealed class MediaPool : IDisposable
         return s;
     }
 
+    /// <summary>The sound a piece plays, or null while it isn't loaded. Separate channels are decoded once something uses them.</summary>
+    public DecodedTrack? Sound(ProjectItem i)
+    {
+        var s = Get(i.Path);
+        if (s.Sounds.TryGetValue(i.Sound, out var a)) return a;
+        if (i.Sound == 0 || s.Info == null) return null;
+        s.Sounds[i.Sound] = null;
+        if (i.Sound < s.Info.Audio.Count) _ = LoadSoundAsync(s, s.Info, i.Sound);
+        return null;
+    }
+
+    async Task LoadSoundAsync(Source s, ClipInfo info, int n)
+    {
+        Loading++;
+        try
+        {
+            await _gate.WaitAsync(_cts.Token);
+            try { s.Sounds[n] = await Task.Run(() => DecodedTrack.DecodeAll(info, new[] { info.Audio[n] }, _cts.Token)[0], _cts.Token); }
+            finally { _gate.Release(); }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e) { Log.Error($"sound {n} of {info.Path}", e); }
+        Loading--;
+        if (!_cts.IsCancellationRequested) Loaded?.Invoke();
+    }
+
     async Task LoadAsync(string path, Source s)
     {
         Loading++;
@@ -502,7 +589,7 @@ public sealed class MediaPool : IDisposable
                 s.Info = await Task.Run(() => ClipInfo.Probe(path), _cts.Token);
                 // Clipt clips: track 0 is the mix of all sources.
                 if (s.Info.Audio.Count > 0)
-                    s.Audio = await Task.Run(() => DecodedTrack.DecodeAll(s.Info, new[] { s.Info.Audio[0] }, _cts.Token)[0], _cts.Token);
+                    s.Sounds[0] = await Task.Run(() => DecodedTrack.DecodeAll(s.Info, new[] { s.Info.Audio[0] }, _cts.Token)[0], _cts.Token);
             }
             finally { _gate.Release(); }
             s.Poster = await poster;

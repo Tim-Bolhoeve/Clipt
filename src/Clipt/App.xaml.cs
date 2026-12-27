@@ -34,6 +34,7 @@ public partial class App : Application
         if (e.Args is ["--test-export", var clip, var outDir]) { TestExport(clip, outDir); return; }
         if (e.Args is ["--test-effects", var fxOut, var fxClip, .. var fxMusic]) { TestEffects(fxOut, fxClip, fxMusic.FirstOrDefault()); return; }
         if (e.Args is ["--test-project", var projectOut, .. var projectClips]) { TestProject(projectOut, projectClips); return; }
+        if (e.Args is ["--test-channels", var channelsDir, var channelsClip]) { TestChannels(channelsDir, channelsClip); return; }
         if (e.Args is ["--test-cleanup", var dir]) { TestCleanup(dir); return; }
         // Dev renders (--smoke) never talk to a Clipt window that is already open: own mutex name, no hand-over.
         bool smoke = e.Args.Length > 0 && e.Args[0] == "--smoke";
@@ -326,6 +327,14 @@ public partial class App : Application
             var view = (win.Content as System.Windows.Controls.Grid)?.Children.OfType<System.Windows.Controls.ContentControl>().First().Content as Views.SettingsView;
             if (page == "settings-export") { (view?.Content as System.Windows.Controls.ScrollViewer)?.ScrollToVerticalOffset(600); await Task.Delay(300); }
         }
+        if (page == "audio")
+        {
+            win.HandleArgs(new[] { "--audio-page" });
+            await Task.Delay(1500);
+            var audio = (win.Content as System.Windows.Controls.Grid)?.Children.OfType<System.Windows.Controls.ContentControl>().First().Content as Views.AudioView;
+            Log.Info($"smoke audio: {(audio == null ? "" : await audio.SmokeAsync())}");
+            await Task.Delay(700);
+        }
         if (page?.StartsWith("studio") == true && win.ShowStudio(Path.GetDirectoryName(Path.GetDirectoryName(smokeClip))!, Path.ChangeExtension(png, ".project.json")) is { } studio)
         {
             await Task.Delay(1500);
@@ -348,6 +357,63 @@ public partial class App : Application
         Log.Init(Path.GetDirectoryName(Path.GetFullPath(outFile))!, "test-update.log");
         var info = Task.Run(AppUpdate.CheckAsync).GetAwaiter().GetResult();
         File.WriteAllText(outFile, $"installed={AppUpdate.IsInstalled} version={AppUpdate.Version} update={info?.TargetFullRelease.Version}");
+        Shutdown();
+    }
+
+    /// <summary>Dev check: which process goes into which channel, old settings, a project that follows moved clips, and split sound in an export.</summary>
+    void TestChannels(string dir, string clip)
+    {
+        Directory.CreateDirectory(dir);
+        Log.Init(dir, "test-channels.log");
+        void Check(string what, string got, string want) => Log.Info($"{(got == want ? "ok  " : "FAIL")} {what}: {got}{(got == want ? "" : "  want " + want)}");
+
+        var s = new Settings();
+        string Plan(string tree, string sounding, uint self = 0)
+        {
+            // "2<1:steam" = process 2, child of 1, called steam
+            var t = tree.Split(' ').Select(x => x.Split('<', ':')).ToDictionary(x => uint.Parse(x[0]), x => new Clipt.Core.Audio.ProcessTree.Proc(uint.Parse(x[1]), x[2]));
+            return string.Join(" ", Clipt.Core.Audio.ProcessTree.Plan(t, sounding.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(uint.Parse), a => Clipt.Core.Audio.Channels.Of(s, a), self).OrderBy(p => p.Key).Select(p => $"{p.Key}={p.Value}"));
+        }
+        const string pc = "1<0:explorer 10<1:steam 11<10:steamwebhelper 12<10:mygame 20<1:discord 21<20:discord 22<20:discord 30<1:firefox 31<30:firefox 40<1:steelseriessonar 50<1:ms-teams 51<50:msedgewebview2 60<1:clipt.recorder 61<60:clipt";
+        Check("defaults", Plan(pc, "11 12 21 31 40 51 61", 60), "11=game 12=game 20=chat 31=media 50=chat 61=media");
+        Check("chat before any sound", Plan(pc, ""), "20=chat 50=chat");
+        Check("launcher and game together", Plan(pc, "10 12"), "10=game 20=chat 50=chat");
+        s.Apps["mygame"] = new() { Channel = "aux" };
+        Check("game apart from its launcher", Plan(pc, "10 11 12"), "11=game 12=aux 20=chat 50=chat");
+        s.Apps["discord"] = new() { Channel = "off" };
+        Check("discord off", Plan(pc, "21 12"), "12=aux 50=chat");
+        s.Apps["steelseriessonar"] = new() { Channel = "game" };
+        Check("router stays out", Plan(pc, "40"), "50=chat");
+        Check("explorer with children in other channels", Plan(pc, "1 12"), "12=aux 50=chat");
+        Check("three levels, same channel", Plan("1<0:a 2<1:b 3<2:c 4<3:discord", "1 2 3"), ""); // discord off is under all of them
+
+        string file = Path.Combine(dir, "old.json");
+        File.WriteAllText(file, """{"Version":1,"RecordDiscord":false,"ExcludedApps":["Spotify.exe"],"Microphone":"none","SizeLimitMB":25}""");
+        var old = Settings.LoadOrCreate(file);
+        Check("old settings", string.Join(" ", old.Apps.Select(a => $"{a.Key}={a.Value.Channel}")) + $" {old.Microphone} {old.SizeLimitMB} v{old.Version} {File.ReadAllText(file).Contains("RecordDiscord")}", "discord=off discordptb=off discordcanary=off spotify=off none 25 v2 False");
+        File.WriteAllText(file, """{"Version":2,"Apps":{"a":{"Channel":"nonsense"},"b":null,"c":{"Channel":"aux"},"d":{"Channel":"mic"}},"ChannelVolumes":{"game":900},"MutedChannels":null}""");
+        old = Settings.LoadOrCreate(file);
+        Check("broken settings", string.Join(" ", old.Apps.Keys) + $" {old.VolumeOf("game")} {old.VolumeOf("chat")} {old.MutedChannels.Count}", "c 200 100 0");
+
+        string pf = Path.Combine(dir, "project.json");
+        var p = Media.Project.New();
+        p.Tracks[0].Items.Add(new() { Path = @"C:\Old\a.mp4", Out = 5, SourceLength = 5 });
+        p.Tracks[0].Items.Add(new() { Path = @"C:\Other\b.mp4", Start = 5, Out = 5, SourceLength = 5 });
+        p.Save(pf);
+        Media.Project.MoveClips(pf, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [@"c:\old\A.mp4"] = @"D:\New\a.mp4" });
+        Check("project follows moved clips", string.Join(" ", Media.Project.Load(pf).Items.Select(i => i.Path)), @"D:\New\a.mp4 C:\Other\b.mp4");
+
+        // Split sound: per channel muted or not, in the export.
+        Ffmpeg.Init();
+        var info = Media.ClipInfo.Probe(clip);
+        Log.Info("clip tracks: " + string.Join(", ", info.Audio.Select(a => $"{a.Index} {a.Title}")));
+        var infos = new Dictionary<string, Media.ClipInfo>(StringComparer.OrdinalIgnoreCase) { [clip] = info };
+        p = Media.Project.New();
+        var ids = p.AddClip(info, 0);
+        p.SplitSound(ids, _ => info.Sources.Select(a => a.Index).ToList());
+        Task.Run(() => Media.ProjectExporter.ExportAsync(p, infos, Path.Combine(dir, "split-all.mp4"), new Progress<double>(), default)).Wait();
+        foreach (var t in p.Kind(true)) t.Off = t.Items.Count == 0 || info.Audio[t.Items[0].Sound].Title != "Media";
+        Task.Run(() => Media.ProjectExporter.ExportAsync(p, infos, Path.Combine(dir, "split-media.mp4"), new Progress<double>(), default)).Wait();
         Shutdown();
     }
 

@@ -7,11 +7,11 @@ using Clipt.Views;
 
 namespace Clipt;
 
-/// <summary>Shell: navigation on the left (Clips, Video editor, Settings), page on the right. The editor replaces the page.</summary>
+/// <summary>Shell: navigation on the left (Clips, Video editor, Audio, Settings), page on the right. The editor replaces the page.</summary>
 public sealed class MainWindow : Window
 {
     readonly ContentControl _host = new();
-    readonly Button _navClips, _navStudio, _navSettings;
+    readonly Button _navClips, _navStudio, _navAudio, _navSettings;
     LibraryView? _library;
     EditorView? _editor;
     StudioView? _studio;
@@ -31,14 +31,22 @@ public sealed class MainWindow : Window
 
         var nav = new StackPanel { Margin = new Thickness(12, 20, 12, 12) };
         nav.Children.Add(Wordmark());
-        _navClips = NavButton(T("Clips", "Clips"), () => ShowLibrary());
-        _navStudio = NavButton(T("Video editor", "Video-editor"), () => ShowStudio());
-        _navSettings = NavButton(T("Settings", "Instellingen"), ShowSettings);
-        nav.Children.Add(_navClips);
-        nav.Children.Add(_navStudio);
-        nav.Children.Add(_navSettings);
+        _navClips = NavButton("\uE8B2", T("Clips", "Clips"), () => ShowLibrary());
+        _navStudio = NavButton("\uE8C6", T("Video editor", "Video-editor"), () => ShowStudio());
+        _navAudio = NavButton("\uE767", "Audio", ShowAudio);
+        _navSettings = NavButton("\uE713", T("Settings", "Instellingen"), ShowSettings);
+        // A new page: add its button to a section here, or make a new section.
+        nav.Children.Add(NavSection(T("CAPTURE AND EDIT", "OPNEMEN EN BEWERKEN"), _navClips, _navStudio, _navAudio));
+        var bottom = new StackPanel { Margin = new Thickness(12, 0, 12, 36) };
+        bottom.Children.Add(NavSection("APP", _navSettings));
 
-        var navBorder = new Border { Width = 200, Background = (Brush)FindResource("Panel"), Child = nav };
+        var side = new DockPanel { LastChildFill = false };
+        DockPanel.SetDock(nav, Dock.Top);
+        DockPanel.SetDock(bottom, Dock.Bottom);
+        side.Children.Add(nav);
+        side.Children.Add(bottom);
+
+        var navBorder = new Border { Width = 200, Background = (Brush)FindResource("Panel"), Child = side };
         var grid = new Grid { Background = (Brush)FindResource("Bg") };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition());
@@ -53,7 +61,7 @@ public sealed class MainWindow : Window
     /// <summary>Wordmark (BRAND.md §2): glyph 22 px + "Clipt" in Space Grotesk Bold 20, 8 px apart, Mist.</summary>
     static FrameworkElement Wordmark()
     {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0, 0, 24) };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0, 0, 18) };
         var glyph = new Image { Source = new System.Windows.Media.Imaging.BitmapImage(Brand.Logo(64)), Width = 22, Height = 22, VerticalAlignment = VerticalAlignment.Center };
         RenderOptions.SetBitmapScalingMode(glyph, BitmapScalingMode.HighQuality);
         row.Children.Add(glyph);
@@ -61,16 +69,31 @@ public sealed class MainWindow : Window
         return row;
     }
 
-    Button NavButton(string text, Action click)
+    /// <summary>A group in the sidebar: a line, a small title and the buttons under it.</summary>
+    static StackPanel NavSection(string title, params Button[] buttons)
     {
-        var b = new Button { Content = text, Style = (Style)FindResource("NavButton") };
+        var p = new StackPanel { Margin = new Thickness(0, 0, 0, 16) };
+        p.Children.Add(new Border { Height = 1, Background = Brand.Brush("Line"), Margin = new Thickness(2, 0, 2, 12) });
+        p.Children.Add(new TextBlock { Text = title, Style = Brand.Style("H2"), Margin = new Thickness(14, 0, 0, 6) });
+        foreach (var b in buttons) p.Children.Add(b);
+        return p;
+    }
+
+    Button NavButton(string glyph, string text, Action click)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        // Fixed width and weight: the texts line up and nothing moves when a tab becomes active.
+        row.Children.Add(new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 15, FontWeight = FontWeights.Normal, Width = 26, VerticalAlignment = VerticalAlignment.Center });
+        row.Children.Add(new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center });
+        var b = new Button { Content = row, Style = (Style)FindResource("NavButton") };
+        System.Windows.Automation.AutomationProperties.SetName(b, text);
         b.Click += (_, _) => click();
         return b;
     }
 
     void Select(Button active)
     {
-        foreach (var b in new[] { _navClips, _navStudio, _navSettings })
+        foreach (var b in new[] { _navClips, _navStudio, _navAudio, _navSettings })
             b.Tag = b == active ? "active" : null;
     }
 
@@ -106,6 +129,14 @@ public sealed class MainWindow : Window
         return _studio;
     }
 
+    /// <summary>Which app is recorded in which channel, volumes and the microphone.</summary>
+    public void ShowAudio()
+    {
+        if (!LeaveEditor()) return;
+        _host.Content = new AudioView();
+        Select(_navAudio);
+    }
+
     void ShowSettings()
     {
         if (!LeaveEditor()) return;
@@ -129,6 +160,7 @@ public sealed class MainWindow : Window
         {
             if (args[i] == "--open" && i + 1 < args.Length && File.Exists(args[i + 1])) OpenClip(args[++i]);
             else if (args[i] == "--settings-page") ShowSettings();
+            else if (args[i] == "--audio-page") ShowAudio();
         }
         if (activate)
         {

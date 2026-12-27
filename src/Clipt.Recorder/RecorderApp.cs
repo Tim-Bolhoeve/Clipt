@@ -155,7 +155,7 @@ public sealed unsafe class RecorderApp : IDisposable
         }
         _video.Encoder.SetSink(p => ring.WriteVideo((FFmpeg.AutoGen.AVPacket*)p));
         _video.OnFatal = msg => _tray.Invoke(() => _tray.Notify("Clipt", msg, error: true));
-        _saver = new ClipSaver(_settings, _ring, tracks.Select(t => t.Name).ToArray());
+        _saver = new ClipSaver(_settings, _ring, _audio.HeardTracks);
 
         _audio.Start();
         _video.Start();
@@ -226,7 +226,11 @@ public sealed unsafe class RecorderApp : IDisposable
                 _tray.Notify(T("Clipt can't record", "Clipt kan niet opnemen"), e.Message, error: true);
             }
         }
-        else if (_saver != null) _saver.Settings = next;
+        else
+        {
+            if (_saver != null) _saver.Settings = next;
+            _audio?.Apply(next);
+        }
     }
 
     void SaveClip()
@@ -239,7 +243,7 @@ public sealed unsafe class RecorderApp : IDisposable
                 _lastClip = path;
                 if (_settings.ClipSound) ClipSound.Play();
                 var len = TimeSpan.FromSeconds(_settings.SecondsBack + _settings.SecondsAfter);
-                _tray.Notify(T("Clip saved", "Clip opgeslagen"), $"{Path.GetFileName(Path.GetDirectoryName(path))} · {(int)len.TotalMinutes}:{len.Seconds:00} — " + T("click to edit", "klik om te bewerken"));
+                if (TestClipAfterSeconds == 0) _tray.Notify(T("Clip saved", "Clip opgeslagen"), $"{Path.GetFileName(Path.GetDirectoryName(path))} · {(int)len.TotalMinutes}:{len.Seconds:00} — " + T("click to edit", "klik om te bewerken"));
                 CheckStorage();
             }),
             err => _tray.Invoke(() => _tray.Notify(T("Clip failed", "Clip mislukt"), err, error: true)));

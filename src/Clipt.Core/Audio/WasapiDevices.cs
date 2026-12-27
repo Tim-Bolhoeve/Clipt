@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 
 namespace Clipt.Core.Audio;
 
@@ -21,10 +21,10 @@ public static partial class Wasapi
         return id;
     }
 
-    /// <summary>PIDs that have an audio session (active or not) on any active render endpoint.</summary>
-    public static HashSet<uint> RenderSessionPids()
+    /// <summary>PIDs that have an audio session on any active render endpoint, and whether it is playing right now.</summary>
+    public static Dictionary<uint, bool> RenderSessions()
     {
-        var pids = new HashSet<uint>();
+        var pids = new Dictionary<uint, bool>();
         var en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
         if (en.EnumAudioEndpoints(0, 1, out var colPtr) < 0) return pids;
         var col = (IMMDeviceCollection)Marshal.GetObjectForIUnknown(colPtr);
@@ -43,7 +43,7 @@ public static partial class Wasapi
                 if (se.GetSession(k, out var s) < 0) continue;
                 s.GetState(out int state);
                 s.GetProcessId(out uint pid);
-                if (pid != 0 && state != 2 /*expired*/) pids.Add(pid);
+                if (pid != 0 && state != 2 /*expired*/) pids[pid] = pids.GetValueOrDefault(pid) || state == 1;
             }
         }
         return pids;

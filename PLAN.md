@@ -1,11 +1,12 @@
 ﻿# Clipt — plan (tijdelijke naam)
 
-Status (2026-12-27): **uitgebracht en in gebruik**, nieuwste release 0.8.0. Repo (openbaar): https://github.com/Tim-Bolhoeve/Clipt. Secties 8b–8f beschrijven hoe elke fase toen is opgeleverd; bij verschil gelden sectie 6 en de nieuwste sectie. Resultaten fase 0: `spikes/SPIKES.md`.
+Status (2026-12-27): **uitgebracht en in gebruik**, nieuwste release 0.9.0. Repo (openbaar): https://github.com/Tim-Bolhoeve/Clipt. Secties 8b–8f beschrijven hoe elke fase toen is opgeleverd; bij verschil gelden sectie 6 en de nieuwste sectie. Resultaten fase 0: `spikes/SPIKES.md`.
 Doel: lichte clip-software à la ShadowPlay / SteelSeries Moments voor Windows, voor gebruik tussen vrienden.
 Druk op een hotkey → de afgelopen *x* seconden worden een clip → bewerken in de eigen editor → exporteren als MP4 (origineel of gegarandeerd onder de groottelimiet, standaard 20 MB).
 
 ## Open beslissingen
 - **Definitieve naam** — "Clipt" is tijdelijk.
+- **Klein, ouder punt:** na een herstart van de opname (instelling gewijzigd) lukt het geluid van een app soms pas na een paar seconden (`cannot capture … Initialize`, elke 2 s opnieuw geprobeerd). Nog uitzoeken.
 
 ## Scope versie 1
 **Niet in v1** (bewust uitgesteld, scheelt veel testen/debuggen):
@@ -85,6 +86,15 @@ Voordeel: crasht de editor, dan blijft de opname gewoon doorlopen.
 | 2160p | 40 Mbps | 80 Mbps |
 
   HEVC/AV1: ×0,7. 20 Mbps = ~150 MB per minuut, ziet er bij snelle games goed uit.
+
+### 3.1b Statistieken in de clip (sinds 0.9.0)
+- Eén blok in een hoek met fps en/of CPU %, GPU % + temperatuur, RAM % + GB. **Alleen in de clip**, niet live op het scherm.
+- **Uit = geen extra kosten** (eis van Tim): er bestaat dan geen `StatsOverlay`, dus geen telling, geen timer, geen meting, geen tekenwerk. Gemeten: geheugen en CPU gelijk aan 0.8.0 (85 MB). Aan: CPU-verschil binnen de ruis, ± 20 MB geheugen erbij voor de hardwarewaarden.
+- Schakelen gaat live (`VideoPipeline.Apply`); de buffer loopt door.
+- `StatsOverlay`: de videothread telt alleen (`AccumulatedFrames`); meten en tekst tekenen (GDI) gebeurt 1× per seconde op een timerthread. `HardwareStats`: bronnen, zie `spikes/SPIKES.md`. Een fout zet alleen het blok uit, nooit de opname.
+- `Canvas`: één kopie van het beeld waar blok én muiscursor op getekend worden; bestaat alleen als er iets te tekenen kan zijn. Het blok is in elke clip even groot, welke resolutie ook.
+- Grenzen: fps telt alles wat op het opgenomen scherm beweegt, tot de Hz van dat scherm. CPU-temperatuur kan niet zonder driver. Waarden die een pc niet geeft, worden weggelaten.
+- Niet getest: echte game naast diens eigen teller, exclusive fullscreen, AMD/Intel-videokaart (de Windows-teller die daarvoor geldt is wel getest, op NVIDIA met `CLIPT_NO_NVML=1`).
 
 ### 3.2 Audio — kanalen (sinds 0.8.0; vervangt de drie vaste sporen hieronder)
 - **Kanalen:** Game, Chat, Media, Aux, Microfoon (`Clipt.Core/Audio/Channels.cs`), elk een eigen spoor. Een kanaal zonder geluid in de clip komt niet in het bestand (Game altijd, zodat er minstens één spoor is).
@@ -217,6 +227,9 @@ Uitkomst bij 20 MB: tot ± 30 s 1080p60, tot ± 65 s 720p60, daarboven 720p30 en
 | Seconden na hotkey | 0 | 0–10 |
 | Hotkey clip | `Alt+Z` | vrij instelbaar, ook muisknoppen; conflict-melding (o.a. NVIDIA-overlay) |
 | Muiscursor opnemen | aan | |
+| Fps opnemen (`ShowFps`) | uit | met (!)-waarschuwing: kan meer van de pc vragen |
+| Hardwarestatistieken opnemen (`ShowHardware`) | uit | zelfde waarschuwing |
+| Plek in de clip (`StatsCorner`) | linksboven | rechtsboven, linksonder, rechtsonder |
 | Desktop-audio | standaard-uitvoerapparaat (volgt Windows) | elk apparaat |
 | Discord opnemen (apart spoor) | aan | uit |
 | Microfoon | standaard-mic (volgt Windows) | elke mic, of uit |
@@ -239,9 +252,7 @@ Ideeën van Tim voor later (2026-12-23, nog niet uitgewerkt):
 - ~~**Meer audiokanalen**~~ ✅ gebouwd, zie 3.2.
 - **Equalizer per kanaal**, in te stellen voor de headset van de gebruiker.
 - **Nagebootst surroundgeluid**, zoals in SteelSeries GG (Sonar).
-- **"Capture fps"** (2026-12-27, optie in Instellingen): kleine fps-teller linksboven die ook in de clip komt. Mogelijk plek zelf kiezen: linksboven, rechtsboven, linksonder of rechtsonder.
-- **"Capture hardware statistics"** (2026-12-27, optie in Instellingen): iets groter blok, bijv. ook linksboven, met CPU %, GPU % en RAM % (RAM ook in echte GB's), plus de temperaturen.
-  - Uitzoeken voor beide: hoe je de fps van de game zelf meet (niet die van de opname) zonder adminrechten en zonder gedoe met anti-cheat; CPU-temperatuur vraagt op Windows meestal een driver of adminrechten, GPU-gegevens kunnen via de videokaartdriver. Moet gratis zijn en de recorder licht houden. Ook kiezen: alleen in de clip, of ook live op het scherm.
+- ~~**"Capture fps" en "Capture hardware statistics"**~~ ✅ gebouwd (2026-12-27), zie 3.1b.
 - Uitzoeken: aparte kanalen passen bij de huidige opname per app. Equalizer en surround veranderen wat je live hoort; daarvoor moet het geluid waarschijnlijk via een virtueel audioapparaat (driver) lopen. Eerst onderzoeken of dat gratis kan en de recorder licht blijft.
 
 ---
@@ -398,6 +409,7 @@ Open: installer is niet ondertekend (SmartScreen-waarschuwing bij vrienden, alle
 1. Alleen als iemand het venster bewust opent: check op GitHub of er een nieuwere release is. De recorder checkt niet op de achtergrond (sinds 0.5.2).
 2. Geen internet / GitHub onbereikbaar → stil overslaan, nooit een foutmelding.
 3. Nieuwe versie → **popup**: "Nieuwe versie beschikbaar — Clipt 1.2.0 (je hebt 1.1.0)" met korte release-notes en de knoppen **Update** / **Later** en het **kruisje**. Niet tijdens een lopende export.
+   - Versies overgeslagen? Dan staan de notes van alle gemiste versies onder elkaar, nieuwste bovenaan (`AppUpdate.NotesAsync`, uit de GitHub-API, max. 4 s wachten; lukt dat niet, dan alleen de nieuwste). Werkt bij updates vanaf 0.9.0. Dev-check: `--test-notes <map>`.
 4. **Later** of **kruisje** → niets doen; de volgende keer dat het venster opent komt de popup terug.
 5. **Update** → recorder en editor sluiten → nieuwe versie wordt op de achtergrond gedownload en geïnstalleerd (klein voortgangsvenster) → Clipt start opnieuw en meldt "Bijgewerkt naar 1.2.0".
 6. Instellingen (`%APPDATA%\Clipt`) en clips worden nooit aangeraakt door een update.

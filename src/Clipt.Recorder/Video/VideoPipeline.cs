@@ -32,6 +32,9 @@ public sealed unsafe class VideoPipeline : IDisposable
     ID3D11VideoProcessorInputView? _inView;
     readonly Dictionary<(IntPtr, int), (ID3D11Texture2D tex, ID3D11VideoProcessorOutputView view)> _outViews = new();
     CursorOverlay? _cursor;
+    StatsOverlay? _stats;      // only while fps or hardware statistics are switched on
+    Canvas? _canvas;           // only while there is a cursor or a stats block to draw
+    Settings? _changed;        // for the video thread, see Apply
     int _srcW, _srcH;
 
     public VideoEncoder Encoder { get; private set; } = null!;
@@ -63,6 +66,7 @@ public sealed unsafe class VideoPipeline : IDisposable
         (Width, Height) = OutputSize(srcW, srcH);
         Encoder = VideoEncoder.Open(_device.NativePointer, Width, Height, Fps, _settings.BitrateFor(Width, Height, Fps), _settings.Encoder);
         if (_settings.RecordCursor) _cursor = new CursorOverlay(_device);
+        SetStats(_settings);
         StartDuplication();
         Log.Info($"capturing {MonitorName} {srcW}x{srcH} → {Width}x{Height}@{Fps} ({_settings.Aspect})");
     }
@@ -143,7 +147,7 @@ public sealed unsafe class VideoPipeline : IDisposable
         float scale = Math.Min((float)Width / srcW, (float)Height / srcH);
         int dw = (int)(srcW * scale) & ~1, dh = (int)(srcH * scale) & ~1;
         int x = (Width - dw) / 2, y = (Height - dh) / 2;
-        _cursor?.SetTarget(_desktopTex, srcW, srcH, CreateInputView);
+        AttachCanvas();
         _vctx!.VideoProcessorSetStreamFrameFormat(_vp, 0, VideoFrameFormat.Progressive);
         _vctx.VideoProcessorSetStreamAutoProcessingMode(_vp, 0, false);
         _vctx.VideoProcessorSetStreamColorSpace1(_vp, 0, ColorSpaceType.RgbFullG22NoneP709);
@@ -151,6 +155,33 @@ public sealed unsafe class VideoPipeline : IDisposable
         _vctx.VideoProcessorSetStreamDestRect(_vp, 0, true, new Vortice.RawRect(x, y, x + dw, y + dh));
         _vctx.VideoProcessorSetOutputTargetRect(_vp, true, new Vortice.RawRect(0, 0, Width, Height));
         Log.Info($"video processor {srcW}x{srcH} → {dw}x{dh} at ({x},{y}) in {Width}x{Height}");
+    }
+
+    /// <summary>Takes over changed stats settings while recording; the buffer simply goes on.</summary>
+    public void Apply(Settings next) => Volatile.Write(ref _changed, next);
+
+    void SetStats(Settings s)
+    {
+        if (StatsOverlay.Wanted(s) == (_stats != null) && _stats?.Differs(s) != true) return;
+        _stats?.Dispose();
+        _stats = null;
+        try
+        {
+            if (StatsOverlay.Wanted(s)) _stats = new StatsOverlay(_device!, s);
+            AttachCanvas();
+        }
+        catch (Exception e) { Log.Error("stats block", e); _stats?.Dispose(); _stats = null; } // record without it
+        Log.Info($"stats block: {(_stats == null ? "off" : $"fps {s.ShowFps}, hardware {s.ShowHardware}, corner {s.StatsCorner}")}");
+    }
+
+    /// <summary>Makes, connects or drops the canvas, depending on whether there is something to draw.</summary>
+    void AttachCanvas()
+    {
+        if (_cursor == null && _stats == null) { _canvas?.Dispose(); _canvas = null; return; }
+        if (_desktopTex == null) return; // BuildProcessor comes back here
+        _canvas ??= new Canvas(_device!);
+        if (!ReferenceEquals(_canvas.Desktop, _desktopTex)) _canvas.SetTarget(_desktopTex, _srcW, _srcH, CreateInputView);
+        _stats?.SetScale(Height / 1080f / Math.Min((float)Width / _srcW, (float)Height / _srcH));
     }
 
     public void Start()
@@ -170,6 +201,7 @@ public sealed unsafe class VideoPipeline : IDisposable
         {
             try
             {
+                if (_changed != null && Interlocked.Exchange(ref _changed, null) is { } s) SetStats(s);
                 double due = (frame + 1) * period;
                 PumpDesktop(due);
                 if (_stop) break;
@@ -216,7 +248,7 @@ public sealed unsafe class VideoPipeline : IDisposable
                     {
                         using var t = res!.QueryInterface<ID3D11Texture2D>();
                         _ctx!.CopyResource(_desktopTex!, t);
-                        _cursor?.Invalidate();
+                        _stats?.Count(info.AccumulatedFrames, info.LastPresentTime);
                     }
                     _cursor?.Update(_dup, info);
                 }
@@ -254,12 +286,24 @@ public sealed unsafe class VideoPipeline : IDisposable
             ov = (tex, view);
             _outViews[(texPtr, idx)] = ov;
         }
-        var input = _cursor?.Compose() ?? _inView!;
+        var input = Compose();
         _vctx!.VideoProcessorBlt(_vp!, ov.view, 0, 1, new[] { new VideoProcessorStream { Enable = true, InputSurface = input } }).CheckError();
         Encoder.SubmitFrame(frame);
     }
 
-    /// <summary>Input view of a texture with the same size/format as the desktop (used by the cursor overlay).</summary>
+    /// <summary>The desktop image, with the stats block and the mouse pointer on a copy of it when there are any.</summary>
+    ID3D11VideoProcessorInputView Compose()
+    {
+        if (_canvas == null) return _inView!;
+        bool stats = _stats?.Ready() == true, cursor = _cursor?.Visible(_srcW, _srcH) == true;
+        if (!stats && !cursor) return _inView!;
+        _canvas.Begin();
+        if (stats) _stats!.Draw(_canvas);
+        if (cursor) _cursor!.Draw(_canvas);
+        return _canvas.End();
+    }
+
+    /// <summary>Input view of a texture with the same size/format as the desktop (used by the canvas).</summary>
     internal ID3D11VideoProcessorInputView CreateInputView(ID3D11Texture2D tex) =>
         _vdev!.CreateVideoProcessorInputView(tex, _vpEnum!, new VideoProcessorInputViewDescription { FourCC = 0, ViewDimension = VideoProcessorInputViewDimension.Texture2D });
 
@@ -273,7 +317,7 @@ public sealed unsafe class VideoPipeline : IDisposable
     {
         Stop();
         foreach (var (t, v) in _outViews.Values) { v.Dispose(); t.Dispose(); }
-        _cursor?.Dispose();
+        _stats?.Dispose(); _cursor?.Dispose(); _canvas?.Dispose();
         _inView?.Dispose(); _vp?.Dispose(); _vpEnum?.Dispose(); _desktopTex?.Dispose();
         _dup?.Dispose();
         Encoder?.Dispose();

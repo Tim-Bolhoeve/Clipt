@@ -33,6 +33,19 @@ public sealed class SettingsView : UserControl
         Row(T("Seconds after hotkey", "Seconden na sneltoets"), Choice(Enumerable.Range(0, 11).Select(n => ($"{n} s", n)), S.SecondsAfter, v => S.SecondsAfter = v));
         Row(null, Switch(T("Record mouse cursor", "Muiscursor opnemen"), S.RecordCursor, v => S.RecordCursor = v));
 
+        Section(T("STATS IN YOUR CLIPS", "STATISTIEKEN IN JE CLIPS"));
+        // Off = the recorder counts and measures nothing, so the warning belongs to switching it on.
+        string warning = T("This may increase Clipt's resource usage and affect your FPS.", "Dit kan ervoor zorgen dat Clipt meer van je pc vraagt en kan invloed hebben op je fps.");
+        var corner = Choice(new[] { (T("Top left", "Linksboven"), "tl"), (T("Top right", "Rechtsboven"), "tr"), (T("Bottom left", "Linksonder"), "bl"), (T("Bottom right", "Rechtsonder"), "br") }, S.StatsCorner, v => S.StatsCorner = v);
+        void Stats() => corner.Opacity = (corner.IsEnabled = S.ShowFps || S.ShowHardware) ? 1 : 0.45;
+        Stats();
+        Row(null, Switch(T("Capture fps", "Fps opnemen"), S.ShowFps, v => { S.ShowFps = v; Stats(); }));
+        Warning(warning, T("Note: the fps shown is never higher than the refresh rate (Hz) of your screen. On a 144 Hz screen it stops at 144, even if your game runs faster.\nCounts everything that moves on the recorded screen.",
+              "Let op: de getoonde fps is nooit hoger dan de verversingssnelheid (Hz) van je scherm. Op een 144 Hz-scherm stopt hij bij 144, ook als je game sneller draait.\nTelt alles wat beweegt op het opgenomen scherm."));
+        Row(null, Switch(T("Capture hardware statistics", "Hardwarestatistieken opnemen"), S.ShowHardware, v => { S.ShowHardware = v; Stats(); }));
+        Warning(warning, T("Processor, graphics card (with temperature) and memory.", "Processor, videokaart (met temperatuur) en geheugen."));
+        Row(T("Place in the clip", "Plek in de clip"), corner, T("Only visible in your clips, not on your screen while you play.", "Alleen te zien in je clips, niet op je scherm terwijl je speelt."));
+
         Section(T("HOTKEY", "SNELTOETS"));
         Row(T("Save clip", "Clip opslaan"), HotkeyBox(), T("Click the box and press the new combination (e.g. Alt+Z). Esc = cancel.", "Klik in het vak en druk de nieuwe combinatie (bijv. Alt+Z). Esc = annuleren."));
 
@@ -185,6 +198,24 @@ public sealed class SettingsView : UserControl
         Grid.SetColumn(right, 1);
         g.Children.Add(right);
         _rows.Children.Add(g);
+    }
+
+    /// <summary>A small (!) with a warning under the switch above it, and an explanation on the next line.</summary>
+    void Warning(string text, string hint)
+    {
+        var sign = new Border
+        {
+            Width = 15, Height = 15, CornerRadius = new CornerRadius(7.5), BorderThickness = new Thickness(1.2), BorderBrush = (Brush)FindResource("Flare"), Margin = new Thickness(0, 1, 7, 0), VerticalAlignment = VerticalAlignment.Top,
+            Child = new TextBlock { Text = "!", FontSize = 10, FontWeight = FontWeights.Bold, Foreground = (Brush)FindResource("Flare"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, -1, 0, 0) },
+        };
+        var words = new StackPanel();
+        words.Children.Add(new TextBlock { Text = text, FontSize = 12, TextWrapping = TextWrapping.Wrap });
+        words.Children.Add(new TextBlock { Text = hint, FontSize = 12, Foreground = (Brush)FindResource("Dim"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
+        var p = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
+        DockPanel.SetDock(sign, Dock.Left);
+        p.Children.Add(sign);
+        p.Children.Add(words);
+        _rows.Children.Add(p);
     }
 
     static ComboBox Choice<T>(IEnumerable<(string label, T value)> items, T current, Action<T> set)

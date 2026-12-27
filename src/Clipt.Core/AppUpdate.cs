@@ -1,4 +1,5 @@
 ﻿using System.Reflection;
+using System.Text.Json;
 using Microsoft.Win32;
 using Velopack;
 using Velopack.Sources;
@@ -49,6 +50,39 @@ public static class AppUpdate
             Log.Warn($"update check skipped: {e.Message}");
             return null;
         }
+    }
+
+    public sealed record ReleaseNotes(string Version, string Text);
+
+    /// <summary>
+    /// Notes of every release after the installed version up to the new one, newest first. Falls back to only the new one's when
+    /// GitHub doesn't answer in time or says something odd: the popup never waits long and never fails on this.
+    /// </summary>
+    public static async Task<IReadOnlyList<ReleaseNotes>> NotesAsync(string from, string to, string? latest, string? api = null)
+    {
+        var only = new[] { new ReleaseNotes(to, Tidy(latest)) };
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(4) };
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("Clipt"); // GitHub refuses requests without one
+            using var doc = JsonDocument.Parse(await http.GetStringAsync(api ?? RepoUrl.Replace("https://github.com/", "https://api.github.com/repos/") + "/releases?per_page=100"));
+            var (min, max) = (Number(from), Number(to));
+            if (min == null || max == null) return only;
+            var list = doc.RootElement.EnumerateArray()
+                .Where(r => !r.GetProperty("draft").GetBoolean() && !r.GetProperty("prerelease").GetBoolean())
+                .Select(r => (Number: Number(r.GetProperty("tag_name").GetString()), Text: Tidy(r.GetProperty("body").GetString())))
+                .Where(r => r.Number > min && r.Number < max && r.Text.Length > 0)
+                .OrderByDescending(r => r.Number).Select(r => new ReleaseNotes(r.Number!.ToString(), r.Text));
+            return only.Concat(list).ToList(); // the new version's own notes always come from the update itself
+        }
+        catch (Exception e)
+        {
+            Log.Warn($"older release notes skipped: {e.Message}");
+            return only;
+        }
+
+        static Version? Number(string? tag) => System.Version.TryParse(tag?.TrimStart('v').Split('-', '+', ' ')[0], out var v) ? v : null;
+        static string Tidy(string? text) => (text ?? "").Trim('\uFEFF', ' ', '\r', '\n', '\t');
     }
 
     // ---- start with Windows (HKCU Run → the stable "current" folder of the install) ----

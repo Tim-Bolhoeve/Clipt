@@ -23,6 +23,11 @@ public sealed class Settings
     public int SecondsAfter { get; set; } = 0;
     public string Hotkey { get; set; } = "Alt+Z";
     public bool RecordCursor { get; set; } = true;
+    /// <summary>Stats block in the clip: fps and/or hardware. Both off (default) = nothing is counted or measured.</summary>
+    public bool ShowFps { get; set; } = false;
+    public bool ShowHardware { get; set; } = false;
+    /// <summary>Corner of the stats block: "tl", "tr", "bl" or "br".</summary>
+    public string StatsCorner { get; set; } = "tl";
     /// <summary>"default", "none" or a WASAPI endpoint id.</summary>
     public string Microphone { get; set; } = "default";
     public bool ClipSound { get; set; } = true;
@@ -82,7 +87,7 @@ public sealed class Settings
     public bool CaptureDiffers(Settings o) =>
         MainFolder != o.MainFolder || Monitor != o.Monitor || Height != o.Height || Aspect != o.Aspect || Fps != o.Fps ||
         BitrateMbps != o.BitrateMbps || Encoder != o.Encoder || SecondsBack != o.SecondsBack || SecondsAfter != o.SecondsAfter ||
-        RecordCursor != o.RecordCursor; // sound changes are taken over while recording
+        RecordCursor != o.RecordCursor; // sound and stats changes are taken over while recording
 
     public static Settings LoadOrCreate(string path)
     {
@@ -137,6 +142,7 @@ public sealed class Settings
         foreach (var k in Apps.Where(a => a.Value == null || a.Value.Channel != Channels.Off && (a.Value.Channel == Channels.Mic || Channels.All.All(c => c.Id != a.Value.Channel))).Select(a => a.Key).ToList()) Apps.Remove(k);
         foreach (var k in ChannelVolumes.Keys.ToList()) ChannelVolumes[k] = Math.Clamp(ChannelVolumes[k], 0, Channels.MaxVolume);
         if (DefaultExport != "small") DefaultExport = "original";
+        if (StatsCorner is not ("tl" or "tr" or "bl" or "br")) StatsCorner = "tl";
     }
 
     /// <summary>Width/height ratio of the output, or null for the monitor's own ratio.</summary>

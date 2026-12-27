@@ -230,6 +230,7 @@ public sealed unsafe class RecorderApp : IDisposable
         {
             if (_saver != null) _saver.Settings = next;
             _audio?.Apply(next);
+            _video.Apply(next);
         }
     }
 

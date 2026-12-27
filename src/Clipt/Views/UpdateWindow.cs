@@ -20,8 +20,9 @@ public sealed class UpdateWindow : Window
     readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0), FontSize = 12 };
     bool _working;
 
+    /// <param name="notes">Release notes per missed version, newest first.</param>
     /// <param name="busy">True while an export runs: then updating has to wait.</param>
-    public UpdateWindow(UpdateInfo info, Func<bool> busy)
+    public UpdateWindow(UpdateInfo info, IReadOnlyList<AppUpdate.ReleaseNotes> notes, Func<bool> busy)
     {
         _info = info;
         _busy = busy;
@@ -42,12 +43,18 @@ public sealed class UpdateWindow : Window
         {
             Text = T($"Clipt {newV} (you have {AppUpdate.Version})", $"Clipt {newV} (je hebt {AppUpdate.Version})"), Foreground = (Brush)FindResource("Dim"), Margin = new Thickness(0, 4, 0, 12),
         });
-        string notes = (info.TargetFullRelease.NotesMarkdown ?? "").Trim();
-        if (notes.Length > 0)
+        var list = new StackPanel();
+        foreach (var n in notes.Where(n => n.Text.Length > 0))
+        {
+            // One version: the title above says which. More: a heading per version.
+            if (notes.Count > 1) list.Children.Add(new TextBlock { Text = $"Clipt {n.Version}", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, list.Children.Count > 0 ? 14 : 0, 0, 4) });
+            list.Children.Add(new TextBlock { Text = PlainNotes(n.Text), TextWrapping = TextWrapping.Wrap, FontSize = 12 });
+        }
+        if (list.Children.Count > 0)
             root.Children.Add(new Border
             {
                 Background = (Brush)FindResource("Panel"), CornerRadius = new CornerRadius(12), Padding = new Thickness(12, 10, 12, 10), MaxHeight = 220,
-                Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = new TextBlock { Text = PlainNotes(notes), TextWrapping = TextWrapping.Wrap, FontSize = 12 } },
+                Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = list },
             });
         root.Children.Add(new TextBlock
         {

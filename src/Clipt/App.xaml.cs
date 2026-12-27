@@ -35,6 +35,7 @@ public partial class App : Application
         if (e.Args is ["--test-effects", var fxOut, var fxClip, .. var fxMusic]) { TestEffects(fxOut, fxClip, fxMusic.FirstOrDefault()); return; }
         if (e.Args is ["--test-project", var projectOut, .. var projectClips]) { TestProject(projectOut, projectClips); return; }
         if (e.Args is ["--test-channels", var channelsDir, var channelsClip]) { TestChannels(channelsDir, channelsClip); return; }
+        if (e.Args is ["--test-notes", var notesDir]) { _ = TestNotesAsync(notesDir); return; }
         if (e.Args is ["--test-cleanup", var dir]) { TestCleanup(dir); return; }
         // Dev renders (--smoke) never talk to a Clipt window that is already open: own mutex name, no hand-over.
         bool smoke = e.Args.Length > 0 && e.Args[0] == "--smoke";
@@ -320,12 +321,12 @@ public partial class App : Application
         editor?.SmokePlay();
         await Task.Delay(2000);
         Log.Info($"smoke: {editor?.SmokeState()}");
-        if (page is "settings" or "settings-export")
+        if (page is "settings" or "settings-export" or "settings-stats")
         {
             win.HandleArgs(new[] { "--settings-page" });
             await Task.Delay(500);
             var view = (win.Content as System.Windows.Controls.Grid)?.Children.OfType<System.Windows.Controls.ContentControl>().First().Content as Views.SettingsView;
-            if (page == "settings-export") { (view?.Content as System.Windows.Controls.ScrollViewer)?.ScrollToVerticalOffset(600); await Task.Delay(300); }
+            if (page != "settings") { (view?.Content as System.Windows.Controls.ScrollViewer)?.ScrollToVerticalOffset(page == "settings-stats" ? 330 : 840); await Task.Delay(300); }
         }
         if (page == "audio")
         {
@@ -414,6 +415,37 @@ public partial class App : Application
         Task.Run(() => Media.ProjectExporter.ExportAsync(p, infos, Path.Combine(dir, "split-all.mp4"), new Progress<double>(), default)).Wait();
         foreach (var t in p.Kind(true)) t.Off = t.Items.Count == 0 || info.Audio[t.Items[0].Sound].Title != "Media";
         Task.Run(() => Media.ProjectExporter.ExportAsync(p, infos, Path.Combine(dir, "split-media.mp4"), new Progress<double>(), default)).Wait();
+        Shutdown();
+    }
+
+    /// <summary>Dev check: the notes someone sees who skipped versions, and a render of the popup (off screen).</summary>
+    async Task TestNotesAsync(string dir)
+    {
+        Log.Init(dir, "test-notes.log");
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        LoadTheme("dark");
+        try
+        {
+            string Versions(IReadOnlyList<AppUpdate.ReleaseNotes> n) => string.Join(" ", n.Select(x => $"{x.Version}({x.Text.Length})"));
+            foreach (var (from, api) in new[] { ("0.6.0", null), ("0.7.0", null), ("0.5.4", null), ("0.6.0", "http://127.0.0.1:9/"), ("0.6.0", "https://api.github.com/"), ("odd", null) })
+            {
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                var notes = await AppUpdate.NotesAsync(from, "0.8.0", "Newest notes", api);
+                Log.Info($"from {from} {api}: {Versions(notes)} in {sw.ElapsedMilliseconds} ms");
+                if (api != null || from == "odd") continue;
+                var asset = new Velopack.VelopackAsset { PackageId = "Clipt", Version = Velopack.SemanticVersion.Parse("0.8.0") };
+                var w = new Views.UpdateWindow(new Velopack.UpdateInfo(asset, false), notes, () => false) { WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000, ShowActivated = false, ShowInTaskbar = false };
+                w.Show();
+                await Task.Delay(400);
+                var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap((int)w.ActualWidth, (int)w.ActualHeight, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+                rtb.Render(w);
+                var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(rtb));
+                using (var f = File.Create(Path.Combine(dir, $"notes-{from}.png"))) enc.Save(f);
+                w.Close();
+            }
+        }
+        catch (Exception e) { Log.Error("test notes", e); }
         Shutdown();
     }
 
@@ -506,12 +538,13 @@ public partial class App : Application
             if (manual) MessageBox.Show(app.MainWindow!, T($"You have the latest version ({AppUpdate.Version}).", $"Je hebt de nieuwste versie ({AppUpdate.Version})."), "Clipt", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
+        var notes = await AppUpdate.NotesAsync(AppUpdate.Version, info.TargetFullRelease.Version.ToString(), info.TargetFullRelease.NotesMarkdown);
         if (app.Windows.OfType<Views.UpdateWindow>().FirstOrDefault() is { } open) { open.Activate(); return; }
         // Automatic offers: once per version per window session (so "Later" sticks until Clipt is reopened).
         string version = info.TargetFullRelease.Version.ToString();
         if (!manual && version == _autoOffered) return;
         if (!manual) _autoOffered = version;
-        var w = new Views.UpdateWindow(info, () => (app.MainWindow as MainWindow)?.ExportBusy == true);
+        var w = new Views.UpdateWindow(info, notes, () => (app.MainWindow as MainWindow)?.ExportBusy == true);
         if (app.MainWindow is MainWindow main && main.IsVisible) w.Owner = main;
         else app.MainWindow = w;
         w.Show();

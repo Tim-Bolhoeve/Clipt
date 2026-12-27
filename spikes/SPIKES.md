@@ -86,3 +86,23 @@ Test met een 440 Hz-toon uit een hulpproces (−26 dBFS):
 | `test-hotkey.cmd` | Alt+Z indrukken in een game | ziet hij elke druk, en doet de game niets geks met Alt+Z |
 
 Ook nog open (niet op Tims pc te testen): laptops met twee GPU's, HDR-schermen, AMD/Intel-encoders (bij vrienden).
+
+## Fps-teller en hardwarestatistieken (2026-12-27, `HardwareStats`)
+Draaien: `dotnet run -c Release -- 10` (alle waarden, 10 s) of `-- fps [second]` (klein testvakje op bekende snelheden). Alles als gewone gebruiker, zonder adminrechten.
+
+**Fps** — schermopname (Desktop Duplication) telt zelf mee via `AccumulatedFrames`, die de recorder al binnenkrijgt. Geen extra kosten, niets aan de game.
+
+| Getekend | 30 | 60 | 97 | 144 | 200 | 400 |
+|---|---|---|---|---|---|---|
+| Geteld (240 Hz-scherm, 78 beelden/s opgehaald) | 32 | 60 | 97 | 145 | 201 | 238 |
+
+- Grens: nooit hoger dan de verversingssnelheid van het scherm. Alles wat op dat scherm beweegt telt mee (één totaal); bij een schermvullende game is dat de game. Nog niet getest met een echte game naast diens eigen teller, of in echte exclusive fullscreen.
+- Echte game-fps erboven kan alleen met ETW (zoals PresentMon): "Toegang geweigerd" zonder admin of lidmaatschap van de groep "Performance Log Users" (eenmalig admin + opnieuw aanmelden).
+
+**Hardware** — uitlezen kost ± 0,2 ms per keer.
+- CPU %: `GetSystemTimes` ✅ · RAM % en GB: `GlobalMemoryStatusEx` ✅
+- GPU-temperatuur: `D3DKMTQueryAdapterInfo` (type 62) ✅, niet merkgebonden; op de RTX 4080 SUPER gelijk aan NVML (40 °C). AMD/Intel niet getest.
+- GPU %: NVIDIA via `nvml.dll` uit de driver ✅; anders de Windows-teller "GPU Engine" (zelfde bron als Taakbeheer; later in de recorder getest: 17 % waar NVML 12–15 % gaf). VRAM ook via NVML.
+- **CPU-temperatuur ❌:** geen thermal-zone-teller en geen ACPI-waarde op Tims pc. Kan alleen met een kerneldriver: WinRing0 wordt door Defender gemarkeerd, PawnIO is door FACEIT geblokkeerd geweest. Niet doen: risico met anti-cheat, en admin nodig.
+
+Valkuil: twee schermen tegelijk uitlezen vanuit één programma liep vast; één scherm (zoals de recorder) werkt.
